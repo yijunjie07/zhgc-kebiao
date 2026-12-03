@@ -1,0 +1,57 @@
+# 开发工具
+
+不用每次打包装手机。`mock.html` 是一个假的正方「学生课表查询」页：加载完以后注入 `../patch/schedule_beautify.js`，跟 App 里的流程一样。课程数据是假的（`kb-<学年>-<学期>.json`，文件不存在就当成「尚无您的课表」）。
+
+需要 Node.js 22 以上（用到内置的 `WebSocket`）和 Google Chrome。
+
+## 预览
+
+```bash
+node dev/serve.mjs    # 打开 http://127.0.0.1:18765/dev/preview.html
+```
+
+手机大小（357×700）的课表 + 场景按钮。鼠标左右拖 = 换周，在课表顶部往下拖 = 下拉刷新，滚轮上下滚。
+
+## 截图、自动操作
+
+用无头 Chrome 模拟手机（默认 357×700、触屏，`W=390 H=844` 可以改）：
+
+```bash
+node dev/shot.mjs 'now=2026-12-03T14:20&app=14' /tmp/kb shot:main
+node dev/shot.mjs 'now=2026-12-03T14:20&app=14' /tmp/kb click:#ykb-wk-next text:next click:#ykb-wk-pick shot:picker
+```
+
+模拟页参数：
+
+| 参数 | 作用 |
+|---|---|
+| `now=2026-12-03T10:00` | 假装现在是这个时间 |
+| `app=14` | 模拟 App 传来「第14周」 |
+| `appts=2026-11-26T09:00` | App 存周次的时间（默认 = now）；`appnots=1` 模拟旧版 App 不带时间 |
+| `applate=14` | 模拟 App 第一次的消息丢了，只在网页标题变化时才发「第14周」 |
+| `appdbg=文字` | 模拟 App 发来一条诊断消息 |
+| `delay=3000` / `delay0=3000` | 刷新、查询时 / 第一次加载时，教务晚这么多毫秒才返回 |
+| `term=2026-3` | 页面默认学期（`kb-<学年>-<学期>.json`） |
+| `prefs=<json>` / `oldprefs=<json>` | 预置新版 / 旧版（v3）设置 |
+| `mouse=1` | 鼠标拖动转成触摸事件（预览页会加） |
+
+`shot.mjs` 的步骤：
+
+| 步骤 | 作用 |
+|---|---|
+| `shot:名字` | 截图，存成 `<输出前缀>-名字.png` |
+| `text:名字` | 打印课表和弹层上的文字 |
+| `click:选择器` / `select:选择器=值` | 在课表浮层（Shadow DOM）里点击 / 选下拉框 |
+| `swipe:left` / `swipe:right` | 手指左右滑 |
+| `pull:像素` + `release` | 手指往下拉（不松手）/ 松手 |
+| `mdrag:x0,y0,x1,y1` | 鼠标拖动（测 `mouse=1`） |
+| `scroll:像素` / `wait:毫秒` | 滚动课表 / 等待 |
+| `prefs` / `eval:js` | 打印设置 / 执行一段 JS |
+
+## 测试
+
+```bash
+node dev/test-webpage-week.mjs   # patch/webpage_week.js：地址、签名、各种返回、算周次
+```
+
+`kb-2025-12.json` 里的 `rqazcList` 格式是猜的（`{rq, zc, xqj}`），学校实际返回的是空列表。

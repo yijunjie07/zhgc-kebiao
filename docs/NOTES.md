@@ -1,0 +1,79 @@
+# 技术笔记
+
+接手开发前看这个。按 App 7.09.0202（`com.yhkj.gcxy`，uni-app，`__UNI__54656B9`）写的。
+
+## 整体怎么工作
+
+1. App 的「学生课表查询」是一个网页（学校的正方教务系统 `jwglxt`），用 UTS 写的 webview 组件打开。
+2. `patch/SchedulePatch.smali` 被插进 `MyWebViewClient.onPageFinished`：每个网页加载完，都把 `assets/schedule_beautify.js` 用 `evaluateJavascript` 注入进去。
+3. `schedule_beautify.js` 判断是不是课表页（网址里有 `xskbcx`/`kbcx`、标题里有「课表」、或者页面上有课表表格），是的话就在 Shadow DOM 里画自己的课表，盖在原网页上面。原网页还在下面，切换学期、查询都是操作原网页的控件。
+4. `patch/webpage_week.js` 插在 App 的 `webPage.js` 里，负责向学校校历要「今天是第几周」，发给网页。
+
+## 课程数据从哪来
+
+- 钩住 `XMLHttpRequest`：网址里有 `kb`/`xskbcx`/`xsgrkb` 的请求返回后，读 JSON 里的 `kbList`（见 `handleKbJson`）。
+  - 字段：`xqj` 星期几、`jcs` 节次（`"1-2"`）、`kcmc` 课程名（带 ★☆◆■@& 表示理论/实验/上机/实践/线上/线下）、`zcd` 周次（`"1-8周,10-17周"`、`"2-16周(双)"`）、`cdmc` 教室、`xm` 老师，另有 `jxbmc`、`kcxz`、`xf`、`khfsmc`、`xqmc`。
+  - `rqazcList` 在这所学校是空的，JSON 里也没有当前周、开学日期。
+- 拿不到 JSON 时，退回去解析页面上的课表表格（`parseTableDom`）。
+- 学期下拉框是 `#xnm`（学年）、`#xqm`（学期），查询按钮 `#search_go`，没课表时页面上有「尚无您的课表」。
+- 默认学期没课时，会自动试最近几个学期（上次有课的学期先试）；用户自己选的学期就算没课也不跳走。
+
+## 本周是第几周
+
+- 存的是「这个学期第 1 周的周一是哪天」（`YYYY-MM-DD`），按学期分开存。
+- 来源优先级（`resolveAnchor`）：手动校准 > App 校历（只用于当前学期）> 课表接口 > 旧版设置。
+- 设置存在教务网页的 `localStorage`：`yhkj_kb_prefs_v4`（旧版 `yhkj_kb_prefs_v3` 会自动迁移）。
+
+### App 校历这条链路（`webpage_week.js`）
+
+App 的日历接口能拿到周次，但要按这个顺序：
+
+1. 门户代码：本地存储 `_newOfficeHallApp_myPortal`（`code`、`childPortalCode`）。
+2. `cPortalInfo/getComponentList?modeType=APP&portalInfoCode=…&portalInfoChildCode=…` → `content.indexCardList` 里 `categoryCode === "TODAY_SCHEDULE"` 那一项的 `componentCode`（拿不到就用日程页写死的 `Wv2x421`）。
+3. 用这个代码同时问：
+   - `calendarTeachYear/todaySchedule?pageNum=1&pageSize=0&componentCode=…` → `content.week`，例如「第14周」
+   - `calendarTeachYear/listTeachYearActionMonthly?componentCode=…&yearMonthFrom=YYYY-MM&yearMonthTo=YYYY-MM` → `content.weekNames`，本月每一行（从包含 1 号的那周的周一算）的周名
+4. 返回码 `40001` 是成功。
+
+**App 自己的坑，别踩：**
+
+- App 的请求函数（webPage.js 里的 `fe`、app-service.js 里的 `An`）会把所有 `/business-center-calendar/` 地址改成 `<base_url>/business-center-calendar/undefined`。`base_url` 一定有值，所以 App 自带的日历功能其实全是坏的，首页「今日日程」也从来拿不到周次。所以补丁自己发 `uni.request`：地址自己拼，请求头和签名照抄 `fe`（`Yi` 补参数、`go` 生成随机数、`mo` 算签名）。
+- `fe` 出错会弹 toast；碰到登录失效的返回码还会调用 `bo()`，**把登录信息清空**。补丁里不要用 `fe`。
+
+### 周次怎么传进网页
+
+- App 调 `receiveMsgFromNative('…')`，实际是 `webView.loadUrl("javascript:receiveMsgFromNative('…')")`。网页里的脚本接管了 `window.receiveMsgFromNative`。
+  - `__YHKJ_OFFICIAL_WK__:<周>:<毫秒时间戳>`：那一刻是第几周。网页按时间戳换算，不怕消息是好几天前存的。
+  - `__YHKJ_DBG__:<文字>`：诊断信息，显示在「··· → 调试信息」里。
+  - 消息会进 `javascript:` 地址，所以不能有 `'` `"` `\` `%` `#` 和换行。
+- App 只在**网页标题变化**（`onReceivedTitle`）而且标题里有「课表」时才会去要周次、发消息。注入时机比标题晚，第一次的消息可能丢，所以：App 那边会在 0.8/2.5/5/9 秒各发一次；网页这边如果今天还没收到，会在标题末尾加或去掉一个零宽字符（U+200B），让 App 再发一次（`requestWeekFromApp`）。
+
+## 界面约定
+
+- 作者手机上课表网页的可用区域是 **357×700**（CSS 像素），`dev/shot.mjs` 默认就是这个尺寸。
+- 作息表在 `PERIOD_TIMES`（1–13 节）；`SECTION_ENDS` 是上午/中午/下午/晚上的分隔线。每节 `ROW_PX = 58`。
+- 一直显示 7 列；整个学期周末都没课时，周六日只占半列宽。
+- 左上角月份按这周的周四算；日期两位数，今天写「今」。
+- **不要弹窗**：加载、刷新都只转圈（下拉区、顶栏日期后面、首屏课表中间）。
+- **加载时不清空课表**：`startLoading()` 以后，新数据回来之前，旧的课程、周次、日期都不动；回来以后一起换（`handleKbJson` 末尾）。
+  - `semKey()` 是正在显示的学期，`selectSemKey()` 是下拉框里正在查询的学期。
+  - 切换学期后要回到本周，用 `pendingWeekReset`，等数据回来再做。
+- 下拉刷新会回到本周。
+- 别做出「AI 味」：浅色卡片加彩色左边条、描边、阴影、胶囊按钮、emoji、长篇说明文字都不要。
+
+## App 更新以后
+
+1. 从手机导出新的 `base.apk`，运行 `./build.sh`。
+2. `apply.py` 报「出现 0 次」时，用 `build/decoded/` 里新解包出来的文件找新的插入位置：
+   - **smali**：`smali*/uts/sdk/modules/appWebview/MyWebViewClient.smali` 里 `onPageFinished` 开头的 `invoke-super`。
+   - **webPage.js**：搜 `getEvaluateData(`，里面处理 `i.name==="title"` 的那段（会调 `uni.setNavigationBarTitle`）。把 `apply.py` 里的 `WEB_ANCHOR` 改成新的写法。
+3. 压缩后的变量名可能变，要同步改 `webpage_week.js`：
+   - 标题事件对象（现在是 `i`）、页面组件（`t`，`t.$refs.webViewRef`）
+   - 接口地址表（`re`，里面有 `todaySchedule`、`getComponentList`）
+   - `fe` 里用到的 `Yi`、`go`、`mo`：搜 `function fe(` 就能看到
+4. `node dev/test-webpage-week.mjs` 跑通，再装手机看「调试信息」里的 App 诊断。
+
+## 调试
+
+- 手机上：课表右上角「···」→「调试信息」，能看到课程来源、本周的来源和第 1 周周一、App 发来的消息和诊断、教务 JSON 的字段名，还有每门课解析出来的周次。
+- 电脑上：`dev/` 里的模拟页可以模拟各种情况（见 [dev/README.md](../dev/README.md)）。

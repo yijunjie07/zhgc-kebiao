@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>课表预览</title>
+<style>
+  :root { --ink:#1C1C1E; --ink2:#6B6B70; --line:#E4E4E8; --bg:#F2F2F4; --accent:#2D6AE3; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-system,"PingFang SC",sans-serif; }
+  .wrap { display:flex; gap:32px; justify-content:center; align-items:flex-start; padding:32px 16px; flex-wrap:wrap; }
+  .phone { width:373px; padding:8px; background:#111; border-radius:28px; box-shadow:0 10px 30px rgba(0,0,0,.18); }
+  .phone .bar { height:28px; color:#fff; font-size:12px; display:flex; align-items:center; padding:0 14px; }
+  iframe { display:block; width:357px; height:700px; border:0; border-radius:4px 4px 20px 20px; background:#fff; }
+  .side { width:260px; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .hint { color:var(--ink2); font-size:12.5px; margin:0 0 16px; }
+  .scn { display:block; width:100%; text-align:left; padding:10px 12px; margin-bottom:6px; border:1px solid var(--line); border-radius:10px; background:#fff; font:inherit; cursor:pointer; }
+  .scn small { display:block; color:var(--ink2); font-size:12px; }
+  .scn.on { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+  .tools { display:flex; gap:8px; margin-top:10px; }
+  .tools button { flex:1; padding:8px; border:1px solid var(--line); border-radius:8px; background:#fff; font:inherit; cursor:pointer; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="phone"><div class="bar" id="clock">学生课表查询（按学期）</div><iframe id="f" title="课表"></iframe></div>
+  <div class="side">
+    <h1>课表预览</h1>
+    <p class="hint">尺寸跟你手机里的网页区域一样（357×700）。鼠标左右拖 = 换周，在课表顶部往下拖 = 下拉刷新，滚轮上下滚动。数据是假的。</p>
+    <div id="list"></div>
+    <div class="tools"><button id="reload">重新加载</button><button id="open">新窗口打开</button></div>
+  </div>
+</div>
+<script>
+  var SCENES = [
+    { t: "现在", s: "第14周，按你电脑的当前时间", q: "app=14" },
+    { t: "周四下午上课中", s: "14:20，能看到红色时间线", q: "now=2026-12-03T14:20&app=14" },
+    { t: "网络慢", s: "刷新、切换学期时教务 3 秒才返回", q: "now=2026-12-03T14:20&app=14&delay=3000" },
+    { t: "第一次打开很慢", s: "课表中间转圈 3 秒", q: "now=2026-12-03T14:20&app=14&delay0=3000" },
+    { t: "没认出本周", s: "App 没传周次过来", q: "now=2026-12-03T14:20" },
+    { t: "寒假", s: "1月25日，学期已结束", q: "now=2027-01-25T10:00&app=14&appts=2026-12-03T09:00" }
+  ];
+  var f = document.getElementById("f"), list = document.getElementById("list"), cur = 0;
+  function go(i) {
+    cur = i;
+    f.src = "mock.html?mouse=1&" + SCENES[i].q + "&_=" + Date.now();
+    [].forEach.call(list.children, function (b, k) { b.className = "scn" + (k === i ? " on" : ""); });
+  }
+  SCENES.forEach(function (sc, i) {
+    var b = document.createElement("button");
+    b.innerHTML = sc.t + "<small>" + sc.s + "</small>";
+    b.onclick = function () { go(i); };
+    list.appendChild(b);
+  });
+  document.getElementById("reload").onclick = function () { go(cur); };
+  document.getElementById("open").onclick = function () { window.open(f.src, "_blank", "width=357,height=760"); };
+  go(0);
+</script>
+</body>
+</html>

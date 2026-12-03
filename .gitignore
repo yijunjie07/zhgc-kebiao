@@ -1,0 +1,12 @@
+# 原版安装包、打包产物（不要提交：里面是 App 厂商的代码）
+*.apk
+*.idsig
+build/
+dist/
+
+# 签名文件（各自本地生成，不要提交）
+*.keystore
+*.jks
+
+.DS_Store
+node_modules/
