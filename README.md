@@ -24,14 +24,27 @@ macOS 上：`brew install apktool`，build-tools 用 Android Studio 的 SDK Mana
 
 ## 准备原版 APK
 
-从自己手机上导出（手机开 USB 调试，电脑装 adb）：
+放在仓库根目录，文件名 `base.apk`。两种办法：
+
+**从学校官网下载**：打开 [App 下载页](https://i.cqpue.edu.cn/new-office-hall-pc/#/app-download) 下载安卓版。页面上的链接来自这个接口的 `androidUrl`，页面显示不出来的时候直接看接口：
 
 ```bash
-adb shell pm path com.yhkj.gcxy        # 输出 package:/data/app/.../base.apk
-adb pull /data/app/.../base.apk base.apk
+curl -s https://i.cqpue.edu.cn/business-center-front/cConfigInfo/getLatestVersion
+# {"content":{"version":"V7.09.0202","androidUrl":"https://…/7.09.0202-智慧重工程__….apk", …}}
 ```
 
-放在仓库根目录，叫 `base.apk`。补丁是按 **7.09.0202** 做的，别的版本可能要更新插入位置（见 [docs/NOTES.md](docs/NOTES.md#app-更新以后)）。
+**从自己手机导出**：
+
+- 有电脑：手机开 USB 调试，`adb shell pm path com.yhkj.gcxy` 拿到路径，再 `adb pull <路径> base.apk`。
+- 没电脑：用手机上能提取安装包的 App（比如 MT 管理器的「安装包提取」）导出「智慧重工程」，再传到电脑上。
+
+补丁是按 **7.09.0202** 做的，这个版本的 SHA-256 是：
+
+```
+a61d3f81a428aec09cd9fe2ce7b1d11f4ea57b9c1545baa4db04e71933d141bd
+```
+
+可以用 `shasum -a 256 base.apk` 核对。版本不一样的话，可能要更新插入位置（见 [docs/NOTES.md](docs/NOTES.md#app-更新以后)）。
 
 ## 打包和安装
 
