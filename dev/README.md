@@ -17,7 +17,7 @@ dev/
     test-app-week.mjs  课表的 app_week.js：向校历要本周
   homework/          交作业
     mock.html        假的智慧学习「提交作业结果」页（只模拟 page.js 用到的组件和登录凭证）
-    test-homework.mjs  无头 Chrome + 假的上传接口：选图、上传进度、失败重试、提交、读回以前的内容
+    test-homework.mjs  无头 Chrome + 假的上传接口：编辑（格式、链接、光标、撤销）、工具面板和自定义、选图和上传进度、失败重试、提交、草稿、读回以前的内容
 ```
 
 需要 Node.js 22 以上（用到内置的 `WebSocket`）和 Google Chrome；`test-delta.py`、`make-smali.sh` 还要 JDK、Android SDK（build-tools、platforms）和 apktool。

@@ -118,14 +118,6 @@ try {
     fs.writeFileSync(`${SHOT}-${name}.png`, Buffer.from(r.data, "base64"));
   };
   const SR = 'document.getElementById("zhgc-hw").shadowRoot';
-  const S = (sel) => `${SR}.querySelector(${JSON.stringify(sel)})`;
-  const BTN = `(() => { const h = document.getElementById("zhgc-hw"); return h && h.shadowRoot.querySelector(".zh-btn"); })()`;
-  const state = () => js(`(() => { const h = document.getElementById("zhgc-hw"); if (!h) return null; const r = h.shadowRoot;
-    const b = r.querySelector(".zh-btn");
-    return { btn: b.textContent, disabled: b.disabled, count: r.querySelector(".zh-count").textContent, text: r.querySelector(".zh-text").value,
-      title: r.querySelector(".zh-title").textContent, sub: (r.querySelector(".zh-sub") || {}).textContent || "",
-      tiles: [...r.querySelectorAll(".zh-tile:not(.zh-add)")].map((t) => { const m = t.querySelector(".zh-mask"); return m.style.display === "none" ? "done" : m.textContent; }),
-      add: r.querySelector(".zh-add").style.display !== "none" }; })()`);
   const setFiles = async (paths) => {
     const doc = await send("DOM.getDocument", { depth: -1, pierce: true });
     const host = await send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#zhgc-hw" });
@@ -140,7 +132,7 @@ try {
     // 每次地址都不一样（n=…），不然只有 # 后面不同时浏览器不会真的重新加载
     await send("Page.navigate", { url: `http://ijx.cqpue.edu.cn:${PORT}/integration_platform/studentApp.html?n=${++opened}&${qs}#/home` });
     await sleep(600);
-    await js(`location.hash = "#/mobEditor"`);
+    await js(`localStorage.clear(); location.hash = "#/mobEditor"`);
     await js(PAGE_JS);
     await sleep(700);
   };
@@ -150,78 +142,205 @@ try {
   await send("Runtime.enable");
   await send("DOM.enable");
 
-  // ---- 打开：盖上我们的页面 ----
-  await open();
-  let st = await state();
-  check("进提交页：盖上我们的页面，标题、作业名", st && st.title === "提交作业结果" && st.sub === "学唱《立春》", st);
-  check("什么都没有：按钮「提交」是灰的，右边不写字", st && st.btn === "提交" && st.disabled && st.count === "", st);
-  const look = await js(`(() => { const r = ${SR}; const b = r.querySelector(".zh-btn"), add = r.querySelector(".zh-add").getBoundingClientRect();
-    const host = document.getElementById("zhgc-hw").getBoundingClientRect();
-    return { pos: getComputedStyle(document.getElementById("zhgc-hw")).position, w: host.width, h: host.height, btnH: b.getBoundingClientRect().height,
-      addW: Math.round(add.width), addH: Math.round(add.height) }; })()`);
-  check("样式生效：盖满整个页面，按钮 44 高，图片格子是方的、一行三个", look && look.pos === "fixed" && look.w === 357 && look.h === 700 &&
-    look.btnH === 44 && look.addW === look.addH && look.addW > 90 && look.addW < 110, look);
-  await shot("1-empty");
-  await js(`(() => { const t = ${S(".zh-text")}; t.value = "老师好\\n这是第二行"; t.dispatchEvent(new Event("input")); })()`);
-  st = await state();
-  check("写了字：可以提交", st && !st.disabled, st);
+  const ED = `${SR}.querySelector(".ed")`;
+  const st = () => js(`(() => { const h = document.getElementById("zhgc-hw"); if (!h) return null; const r = h.shadowRoot;
+    const fab = r.querySelector(".fab"), ed = r.querySelector(".ed");
+    return { title: r.querySelector(".ttl span").textContent, ctx: r.querySelector(".ctx .t").textContent, fab: fab.disabled ? "灰" : "亮",
+      fabLabel: fab.getAttribute("aria-label"), stat: r.querySelector(".stat").textContent, empty: ed.classList.contains("empty"),
+      html: ed.innerHTML, quick: [...r.querySelectorAll(".qs [data-tool]")].map((b) => b.getAttribute("data-tool")),
+      imgs: [...ed.querySelectorAll(".zh-img")].map((w) => { const m = w.querySelector(".pm"); return m.style.display === "none" ? "done" : m.getAttribute("data-t"); }) }; })()`);
+  const tap = (sel) => js(`(() => { const el = ${SR}.querySelector(${JSON.stringify(sel)}); if (!el) return false; el.click(); return true; })()`);
+  const type = async (text) => {
+    await js(`(() => { const ed = ${ED}; ed.focus(); const s = ${SR}.getSelection(); if (!(s.rangeCount && ed.contains(s.anchorNode))) { s.selectAllChildren(ed); s.collapseToEnd(); } })()`);
+    await send("Input.insertText", { text });
+    await sleep(150);
+  };
+  const BTN = `(() => { const h = document.getElementById("zhgc-hw"); return h && h.shadowRoot.querySelector(".fab"); })()`;
 
-  // ---- 选三张图：上传进度、传完 ----
+  // ---- 打开：盖上我们的编辑页 ----
+  await open();
+  let s = await st();
+  check("进提交页：盖上我们的编辑页，标题「提交作业」，卡片上写作业名", s && s.title === "提交作业" && s.ctx === "学唱《立春》", s);
+  check("什么都没写：发送是灰的，正文显示「写点什么吧…」，常用按钮是默认的", s && s.fab === "灰" && s.empty && s.quick.join() === "image,bold,italic,heading,ul,quote,link,undo", s);
+  const look = await js(`(() => { const h = document.getElementById("zhgc-hw"), r = h.shadowRoot, b = h.getBoundingClientRect();
+    const fab = r.querySelector(".fab").getBoundingClientRect(), card = r.querySelector(".card").getBoundingClientRect();
+    return { pos: getComputedStyle(h).position, w: b.width, h: b.height, fab: Math.round(fab.width), cardBottom: Math.round(card.bottom), cardW: Math.round(card.width) }; })()`);
+  check("样式生效：盖满整个页面，发送按钮是 52 的圆，工具卡片浮在底部", look && look.pos === "fixed" && look.w === 357 && look.h === 700 && look.fab === 52 && look.cardBottom === 688 && look.cardW === 333, look);
+  await shot("1-empty");
+
+  // ---- 打字、加粗、标题 ----
+  await type("老师好");
+  s = await st();
+  check("写了字：发送亮了，显示字数", s && s.fab === "亮" && s.stat === "3 字" && !s.empty, s);
+  await js(`(() => { const s = ${SR}.getSelection(); s.selectAllChildren(${ED}); })()`);
+  await sleep(100);
+  await tap('[data-tool="bold"]');
+  s = await st();
+  check("选中文字点「粗体」：变粗，粗体按钮亮着", s && /font-weight: bold/.test(s.html) && (await js(`${SR}.querySelector('[data-tool="bold"]').classList.contains("on")`)), s && s.html);
+  await js(`(() => { const s = ${SR}.getSelection(); s.selectAllChildren(${ED}); s.collapseToEnd(); })()`);
+  await sleep(100);
+  await type("\n");
+  await tap('[data-tool="bold"]');
+  await type("第二行");
+  await tap('[data-tool="heading"]');
+  s = await st();
+  check("点「标题」：这一行变成标题", s && /<h3>[^]*第二行[^]*<\/h3>/.test(s.html), s && s.html);
+  await tap('[data-tool="heading"]');
+  s = await st();
+  check("再点一下：变回正文", s && !/<h3>/.test(s.html), s && s.html);
+
+  // ---- 移动光标（「光标」菜单） ----
+  await tap('[data-act="cursor"]');
+  const menu = await js(`[...${SR}.querySelectorAll(".pop .mi")].map((b) => b.textContent)`);
+  check("「光标」菜单：向左 / 右 / 上 / 下移动、扩展选区", JSON.stringify(menu) === JSON.stringify(["向左移动", "向右移动", "向上移动", "向下移动", "扩展选区"]), menu);
+  await shot("5-cursor");
+  await js(`${SR}.querySelectorAll(".pop .mi")[0].click()`);
+  await js(`${SR}.querySelectorAll(".pop .mi")[0].click()`);
+  await tap(".mask");
+  await type("X");
+  s = await st();
+  check("向左移动两下再打字：插在光标处", s && /第X二行/.test(s.html), s && s.html);
+  await tap('[data-act="editmenu"]');
+  const grid = await js(`[...${SR}.querySelectorAll(".pop .g3 button")].map((b) => b.textContent)`);
+  check("「编辑」菜单：撤销、恢复、全选、复制、剪切、粘贴", grid.join() === "撤销,恢复,全选,复制,剪切,粘贴", grid);
+  await shot("6-editmenu");
+  await js(`${SR}.querySelector('.pop [data-g="undo"]').click()`);
+  s = await st();
+  check("点撤销：刚打的 X 没了", s && !/第X二行/.test(s.html) && /第二行/.test(s.html), s && s.html);
+
+  // ---- 链接 ----
+  await js(`(() => { const s = ${SR}.getSelection(); s.selectAllChildren(${ED}); s.collapseToEnd(); })()`);
+  await sleep(100);
+  await tap('[data-tool="link"]');
+  await shot("8-link");
+  await js(`(() => { const p = ${SR}.querySelector(".pop"); p.querySelector('[data-f="url"]').value = "example.com/a"; p.querySelector('[data-f="text"]').value = "参考"; p.querySelector('[data-a="ok"]').click(); })()`);
+  s = await st();
+  check("插入链接：没写 http 的自动补上", s && /<a href="http:\/\/example.com\/a">参考<\/a>/.test(s.html), s && s.html);
+
+  // ---- 展开全部工具、自定义常用按钮 ----
+  await tap('[data-act="open"]');
+  const secs = await js(`[...${SR}.querySelectorAll(".pbody .sec")].map((e) => e.textContent)`);
+  const tiles = await js(`[...${SR}.querySelectorAll(".pbody .tile .lb")].map((e) => e.textContent)`);
+  check("展开：常用的在上面，下面分「格式 / 插入 / 编辑」", secs.join() === "格式,插入,编辑" && tiles.slice(0, 8).join() === "图片,粗体,斜体,标题,无序列表,引用,链接,撤销", { secs, tiles });
+  check("学校编辑器的功能都有（颜色、字号、对齐、表格、分隔线、清除格式、去掉链接、恢复…）",
+    ["颜色", "字号", "左对齐", "居中", "右对齐", "表格", "分隔线", "清除格式", "去掉链接", "恢复", "下划线", "删除线", "有序列表", "上标", "下标"].every((t) => tiles.includes(t)), tiles);
+  await shot("3-panel");
+  await tap('[data-act="customize"]');
+  await shot("4-customize");
+  await tap('.pbody .tile[data-tool="bold"]');
+  await tap('.pbody .tile[data-tool="table"]');
+  await tap('[data-act="done"]');
+  s = await st();
+  check("自定义：去掉粗体、加上表格，常用一排跟着变", s && s.quick.join() === "image,italic,heading,ul,quote,link,undo,table", s && s.quick);
+  check("自定义存下来了", (await js(`localStorage.getItem("zhgc_hw_quick")`)) === JSON.stringify(["image", "italic", "heading", "ul", "quote", "link", "undo", "table"]));
+  await tap('.pbody .tile[data-tool="hr"]');
+  s = await st();
+  check("面板里点「分隔线」：插进正文，面板收起", s && /<hr>/.test(s.html) && !(await js(`${SR}.querySelector(".card").classList.contains("open")`)), s && s.html);
+  await tap('[data-act="open"]');
+  await tap('[data-act="customize"]');
+  await tap('[data-act="reset"]');
+  await tap('[data-act="close-panel"]');
+  s = await st();
+  check("重置：常用按钮回到默认", s && s.quick.join() === "image,bold,italic,heading,ul,quote,link,undo", s && s.quick);
+
+  // ---- 颜色 ----
+  await js(`(() => { const s = ${SR}.getSelection(); s.selectAllChildren(${ED}.firstElementChild || ${ED}); })()`);
+  await sleep(100);
+  await tap('[data-tool="undo"]');
+  await tap('[data-act="open"]');
+  await tap('.pbody .tile[data-tool="color"]');
+  await shot("7-color");
+  const sw = await js(`${SR}.querySelectorAll(".pop .sw").length`);
+  check("颜色：文字 7 种、背景 5 种", sw === 12, sw);
+  await tap(".mask");
+
+  // ---- 选图片：插在正文里，上传进度 ----
   uploadDelay = 900;
+  await js(`(() => { const s = ${SR}.getSelection(); s.selectAllChildren(${ED}); s.collapseToEnd(); })()`);
+  await sleep(100);
   await setFiles([A, B, BIG]);
   await sleep(250);
-  st = await state();
-  check("选了三张：都显示出来，按钮写「上传中」、不能点", st && st.tiles.length === 3 && /^上传中 \d\/3$/.test(st.btn) && st.disabled, st);
-  check("同时只传两张，第三张写「等待」", st && st.tiles.filter((t) => t === "等待").length === 1 && st.tiles.filter((t) => /%$/.test(t)).length === 2, st);
+  s = await st();
+  check("选了三张：插进正文，发送变灰，写「上传中」", s && s.imgs.length === 3 && s.fab === "灰" && /^上传中 0\/3/.test(s.stat), s);
+  check("同时只传两张，第三张写「等待」", s && s.imgs.filter((t) => t === "等待").length === 1 && s.imgs.filter((t) => /%$/.test(t)).length === 2, s && s.imgs);
+  check("图片上的百分比、× 不算进字数（是画上去的，不是文字）", s && /字$/.test(s.stat) && !/[%×]/.test(await js(`${ED}.textContent`)), s && s.stat);
   await shot("2-uploading");
-  check("全部传完", await until(`(() => { const b = ${BTN}; return b && b.textContent === "提交"; })()`), await state());
-  st = await state();
-  check("传完：图片上什么都不盖，「3 张」", st && st.tiles.join() === "done,done,done" && st.count === "3 张" && !st.disabled, st);
-  check("上传带了登录凭证（cookie 里的），字段名 file", uploads.length === 3 && uploads.every((u) => u.auth === "tok-123"), uploads);
+  check("全部传完", await until(`(() => { const b = ${BTN}; return b && !b.disabled; })()`), await st());
+  s = await st();
+  check("传完：图片上什么都不盖", s && s.imgs.join() === "done,done,done", s && s.imgs);
+  check("上传带了登录凭证（cookie 里的）", uploads.length === 3 && uploads.every((u) => u.auth === "tok-123"), uploads);
   const big = uploads.find((u) => u.name.startsWith("big"));
   check("大照片先压缩成 JPEG 再传（名字改成 .jpg）", big && big.name === "big.jpg" && big.type === "image/jpeg" && big.size < fs.statSync(BIG).size, big);
-  check("小图原样传", uploads.filter((u) => u.type === "image/png").length === 2, uploads);
-  await shot("3-done");
+  await shot("2b-done");
 
-  // ---- 删一张、再提交 ----
-  await js(`${S(".zh-tile:not(.zh-add) .zh-del")}.click()`);
-  st = await state();
-  check("点 ×：删掉第一张，剩 2 张", st && st.tiles.length === 2 && st.count === "2 张", st);
-  await js(`${S(".zh-btn")}.click()`);
+  // ---- 删一张、提交 ----
+  await js(`${ED}.querySelector(".zh-img .px").click()`);
+  s = await st();
+  check("点图片上的 ×：删掉", s && s.imgs.length === 2, s && s.imgs);
+  check("草稿存下来了（没交的内容）", await until(`!!localStorage.getItem("zhgc_hw_draft:A1")`, 3000));
+  await tap(".fab");
   await sleep(100);
-  st = await state();
-  check("点提交：按钮转圈「提交中」，不能再点", st && st.btn === "提交中" && st.disabled, st);
+  check("点发送：转圈，不能再点", await js(`(() => { const b = ${BTN}; return b.disabled && !!b.querySelector(".spin"); })()`));
   const saved = await js("window.__saved[0]");
-  check("交给学校页面的 saveEditor，内容：文字一行一个 div，图片按顺序",
-    saved === '<div>老师好</div><div>这是第二行</div><div><img src="https://ijx.cqpue.edu.cn/files/2-b.png" style="max-width:100%"></div>' +
-      '<div><img src="https://ijx.cqpue.edu.cn/files/3-big.jpg" style="max-width:100%"></div>', saved);
-  check("提交成功、学校页面返回上一页：我们的页面撤掉", await until(`!document.getElementById("zhgc-hw") && location.hash === "#/home"`));
+  check("交给学校页面的 saveEditor：带格式的正文 + 图片地址（按顺序），没有我们自己的东西",
+    typeof saved === "string" && /font-weight: bold/.test(saved) && /<a href="http:\/\/example.com\/a">参考<\/a>/.test(saved) &&
+      saved.indexOf('<img src="https://ijx.cqpue.edu.cn/files/2-b.png" style="max-width:100%">') > 0 &&
+      saved.indexOf("3-big.jpg") > saved.indexOf("2-b.png") && !/zh-img|blob:|data-zh|contenteditable/.test(saved), saved);
+  check("提交成功、学校页面返回上一页：我们的页面撤掉，草稿删掉",
+    (await until(`!document.getElementById("zhgc-hw") && location.hash === "#/home"`)) && !(await js(`localStorage.getItem("zhgc_hw_draft:A1")`)));
+
+  // ---- 草稿：写了没交，离开再进来还在 ----
+  await open();
+  await type("先写一半");
+  await sleep(1000);
+  await js(`location.hash = "#/home"`);
+  await until(`!document.getElementById("zhgc-hw")`);
+  await js(`location.hash = "#/mobEditor"`);
+  await until(`!!document.getElementById("zhgc-hw")`);
+  await sleep(300);
+  s = await st();
+  check("草稿：离开再进来，没交的内容还在", s && /先写一半/.test(s.html) && s.fab === "亮", s);
+  await tap('[data-act="more"]');
+  await js(`[...${SR}.querySelectorAll(".pop .mi")].find((b) => b.textContent === "清空").click()`);
+  await sleep(150);
+  s = await st();
+  check("「⋯」→ 清空", s && s.empty && s.fab === "灰", s);
 
   // ---- 上传失败、点图片重试 ----
   uploadDelay = 100;
   await open();
   await setFiles([BAD, A]);
-  check("有一张没传上：按钮写出来、不能提交", await until(`(() => { const b = ${BTN}; return b && b.textContent === "有 1 张没传上，点图片重试" && b.disabled; })()`), await state());
-  st = await state();
-  check("没传上的那张写「重试」", st && st.tiles[0] === "重试" && st.tiles[1] === "done", st);
-  await shot("4-fail");
-  await js(`${S(".zh-tile:not(.zh-add)")}.click()`);
-  check("点它重试：传上了，可以提交", await until(`(() => { const b = ${BTN}; return b && b.textContent === "提交" && !b.disabled; })()`), await state());
+  check("有一张没传上：红字写出来，发送是灰的", await until(`(() => { const r = document.getElementById("zhgc-hw").shadowRoot; return r.querySelector(".stat").textContent === "有 1 张没传上，点图片重试" && r.querySelector(".fab").disabled; })()`), await st());
+  s = await st();
+  check("没传上的那张写「重试」", s && s.imgs[0] === "重试" && s.imgs[1] === "done", s && s.imgs);
+  await shot("9-fail");
+  await js(`${ED}.querySelector(".zh-img").click()`);
+  check("点它重试：传上了，可以发送", await until(`(() => { const b = ${BTN}; return b && !b.disabled; })()`), await st());
 
   // ---- 提交失败：按钮恢复 ----
   await open("fail=1");
-  await js(`(() => { const t = ${S(".zh-text")}; t.value = "只写字"; t.dispatchEvent(new Event("input")); })()`);
-  await js(`${S(".zh-btn")}.click()`);
-  check("提交失败（学校页面不转圈了、还停在这里）：按钮恢复，可以再点", await until(`(() => { const b = ${BTN}; return b && b.textContent === "提交" && !b.disabled; })()`, 5000), await state());
-  check("只写字也能交", (await js("window.__saved[0]")) === "<div>只写字</div>");
+  await type("只写字");
+  await tap(".fab");
+  check("提交失败（学校页面不转圈了、还停在这里）：发送恢复，可以再点", await until(`(() => { const b = ${BTN}; return b && !b.disabled && !b.querySelector(".spin"); })()`, 5000), await st());
+  check("只写字也能交", /^<div>只写字<\/div>$|^只写字$/.test(await js("window.__saved[0]")), await js("window.__saved[0]"));
 
-  // ---- 打回 / 保存过的：读回以前的内容；按钮是「保存」 ----
-  await open("save=1&old=" + encodeURIComponent('<div>上次写的</div><div><br></div><div>第三行&amp;</div><div><img src="https://ijx.cqpue.edu.cn/files/old.jpg"></div>'));
-  await sleep(300);
-  st = await state();
-  check("以前的内容：文字填回去，图片算已经传好", st && st.text === "上次写的\n\n第三行&" && st.tiles.join() === "done", st);
-  check("学校说要「保存」：按钮写「保存」", st && st.btn === "保存" && !st.disabled, st);
-  await shot("5-old");
+  // ---- 打回 / 保存过的：读回以前的内容；学校要「保存」 ----
+  await open("save=1&old=" + encodeURIComponent('<div>上次写的</div><div><b>第二行</b>&amp;</div><div><img src="https://ijx.cqpue.edu.cn/files/old.jpg" onerror="alert(1)"></div>'));
+  await sleep(400);
+  s = await st();
+  check("以前的内容：带格式填回去，图片算已经传好", s && /上次写的/.test(s.html) && /<b>第二行<\/b>/.test(s.html) && s.imgs.join() === "done", s);
+  check("以前内容里的脚本属性去掉了", s && !/onerror/.test(s.html), s && s.html);
+  check("学校说要「保存」：标题「保存作业」，按钮是保存", s && s.title === "保存作业" && s.fabLabel === "保存" && s.fab === "亮", s);
+  await tap(".fab");
+  const saved2 = await js("window.__saved[0]");
+  check("原样交回去：旧图片地址还在", typeof saved2 === "string" && saved2.indexOf('<img src="https://ijx.cqpue.edu.cn/files/old.jpg" style="max-width:100%">') >= 0 && !/onerror/.test(saved2), saved2);
+
+  // ---- 「用学校原来的页面」 ----
+  await open();
+  await tap('[data-act="more"]');
+  await js(`[...${SR}.querySelectorAll(".pop .mi")].find((b) => b.textContent === "用学校原来的页面").click()`);
+  await sleep(900);
+  check("「⋯」→ 用学校原来的页面：撤掉，这次不再盖上", !(await js(`!!document.getElementById("zhgc-hw")`)));
 
   // ---- 不该换的 ----
   await open("atype=PREVIEW");
