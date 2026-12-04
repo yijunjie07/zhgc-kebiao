@@ -65,13 +65,12 @@
     rqazcSample: "",
     rqazcInfo: "",
     semesterText: "",
-    savedXnm: "",
-    savedXqm: "",
     // 第 1 周周一的日期（YYYY-MM-DD）
     anchors: { manual: {}, cal: {}, app: null, legacy: null },
-    autoProbeQueue: null,
-    autoProbeCount: 0,
-    autoProbeBusy: false,
+    // 自动找学期（见 autoStep）：queue 要查的学期，probe 正在等结果的学期，sent 是不是自己发的查询
+    auto: { done: false, queue: null, target: "", pageKey: "", probe: "", sent: false, waited: false, timer: null, relocs: 0 },
+    // 查过的学期有几门课："学年值|学期值" → 门数
+    semCount: {},
     maxPeriod: PERIOD_COUNT,
     maxWeek: 20,
     origViewport: null,
@@ -185,14 +184,76 @@
     return w !== null && w >= -8 && w <= 30;
   }
 
+  // ---- 学期 ----
+  // 学期写成 { y: 学年开始那年, n: 第几学期 }，例如 2026-2027 第1学期 = { y: 2026, n: 1 }
+  // 第 1 周周一在 7–12 月是第 1 学期，1–6 月是第 2 学期
+  function termOfStart(startYmd) {
+    var s = parseYmd(startYmd);
+    if (!s) return null;
+    return s.getMonth() >= 6 ? { y: s.getFullYear(), n: 1 } : { y: s.getFullYear() - 1, n: 2 };
+  }
+
+  // 只看日期：8 月到次年 1 月算第 1 学期，2–7 月算第 2 学期
+  function termOfDate(d) {
+    var m = d.getMonth() + 1;
+    var y = d.getFullYear();
+    if (m >= 8) return { y: y, n: 1 };
+    if (m === 1) return { y: y - 1, n: 1 };
+    return { y: y - 1, n: 2 };
+  }
+
+  function prevTerm(t) {
+    return t.n === 2 ? { y: t.y, n: 1 } : { y: t.y - 1, n: 2 };
+  }
+
+  // 现在是哪个学期：App 校历给的周次还在学期里就按它，否则按日期
+  function currentTerm() {
+    var app = state.anchors.app;
+    if (app && app.start) {
+      var w = weekOfDate(app.start, new Date());
+      if (w !== null && w >= -6 && w <= 24) return termOfStart(app.start);
+    }
+    return termOfDate(new Date());
+  }
+
+  // 学期 → 下拉框里的 "学年值|学期值"；下拉框里没有这个学期就是 null
+  function termKey(t) {
+    var xnm = document.getElementById("xnm");
+    var xqm = document.getElementById("xqm");
+    if (!t || !xnm || !xqm) return null;
+    var yv = null;
+    var qv = null;
+    for (var i = 0; i < xnm.options.length; i++) {
+      var yo = xnm.options[i];
+      var yov = String(yo.value || "").trim();
+      if (yov && (yov === String(t.y) || String(yo.text || "").trim().indexOf(t.y + "-") === 0)) { yv = yov; break; }
+    }
+    for (var j = 0; j < xqm.options.length; j++) {
+      var qo = xqm.options[j];
+      var qt = String(qo.text || "").replace(/\s+/g, "");
+      if (qo.value && (qt === String(t.n) || qt === "第" + t.n + "学期")) { qv = String(qo.value); break; }
+    }
+    // 正方的学期值：第 1 学期是 3，第 2 学期是 12
+    var std = t.n === 1 ? "3" : "12";
+    if (qv === null && hasOption(xqm, std)) qv = std;
+    return yv && qv ? yv + "|" + qv : null;
+  }
+
+  // "第 1 周周一是哪天"只用在它自己那个学期上
+  function anchorFits(startYmd, k) {
+    var tk = termKey(termOfStart(startYmd));
+    if (tk) return tk === k;
+    // 认不出学期下拉框：没手动换过学期、日期也说得过去才用
+    return isHomeTerm(k) && plausibleNow(startYmd);
+  }
+
   function resolveAnchor() {
     var k = semKey();
     var a = state.anchors;
     if (a.manual[k]) return { start: a.manual[k], src: "manual" };
-    var home = isHomeTerm(k);
-    if (home && a.app && a.app.start && plausibleNow(a.app.start)) return { start: a.app.start, src: "app" };
+    if (a.app && a.app.start && anchorFits(a.app.start, k)) return { start: a.app.start, src: "app" };
     if (a.cal[k] && a.cal[k].start) return { start: a.cal[k].start, src: a.cal[k].src || "cal" };
-    if (home && a.legacy && plausibleNow(a.legacy)) return { start: a.legacy, src: "legacy" };
+    if (a.legacy && anchorFits(a.legacy, k)) return { start: a.legacy, src: "legacy" };
     return null;
   }
 
@@ -255,6 +316,7 @@
   function onAnchorChanged() {
     savePrefs();
     if (!state.userPickedWeek) state.selectedWeek = autoWeek();
+    relocateIfNeeded();
     if (qShadow("#" + ROOT_ID)) render();
   }
 
@@ -294,8 +356,6 @@
       if (p.app && p.app.start) state.anchors.app = p.app;
       if (p.legacy) state.anchors.legacy = String(p.legacy);
       if (typeof p.showNonCurrent === "boolean") state.showNonCurrent = p.showNonCurrent;
-      if (p.savedXnm) state.savedXnm = String(p.savedXnm);
-      if (p.savedXqm) state.savedXqm = String(p.savedXqm);
       if (p.lastRefresh) state.lastRefresh = Number(p.lastRefresh) || 0;
       return;
     }
@@ -305,8 +365,6 @@
       if (old && typeof old === "object") {
         if (old.anchorMondayMs && old.anchorWeek) state.anchors.legacy = startFromWeek(new Date(old.anchorMondayMs), old.anchorWeek);
         if (typeof old.showNonCurrent === "boolean") state.showNonCurrent = old.showNonCurrent;
-        if (old.savedXnm) state.savedXnm = String(old.savedXnm);
-        if (old.savedXqm) state.savedXqm = String(old.savedXqm);
         savePrefs();
       }
     } catch (e) {}
@@ -320,8 +378,6 @@
         app: state.anchors.app,
         legacy: state.anchors.legacy,
         showNonCurrent: state.showNonCurrent,
-        savedXnm: state.savedXnm,
-        savedXqm: state.savedXqm,
         lastRefresh: state.lastRefresh
       }));
     } catch (e) {}
@@ -623,14 +679,15 @@
       this.__yhkjUrl = String(url || "");
       return origOpen.apply(this, arguments);
     };
-    XMLHttpRequest.prototype.send = function () {
+    XMLHttpRequest.prototype.send = function (body) {
       var xhr = this;
       if (xhr.__yhkjUrl && /kb|xskbcx|xsgrkb/i.test(xhr.__yhkjUrl)) {
+        var key = reqSemKey(xhr.__yhkjUrl, body);
         xhr.addEventListener("load", function () {
           try {
             if (xhr.status >= 200 && xhr.status < 300 && xhr.responseText) {
               var json = JSON.parse(xhr.responseText);
-              if (json && Array.isArray(json.kbList)) handleKbJson(json);
+              if (json && Array.isArray(json.kbList)) handleKbJson(json, key);
             }
           } catch (e) {}
         });
@@ -639,9 +696,32 @@
     };
   }
 
-  function handleKbJson(json) {
-    state.xhrCourses = parseZfJsonKbList(json.kbList);
+  // 这次请求查的是哪个学期：正方把 xnm、xqm 放在 POST 请求体里；找不到就按发请求时下拉框选的
+  function reqSemKey(url, body) {
+    var s = String(url || "").split("?")[1] || "";
+    try {
+      if (typeof body === "string") s += "&" + body;
+      else if (body && typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) s += "&" + body.toString();
+      else if (body && typeof FormData !== "undefined" && body instanceof FormData) s += "&xnm=" + (body.get("xnm") || "") + "&xqm=" + (body.get("xqm") || "");
+    } catch (e) {}
+    var y = s.match(/(?:^|&)xnm=([^&]+)/);
+    var q = s.match(/(?:^|&)xqm=([^&]+)/);
+    if (y && q) {
+      try { return decodeURIComponent(y[1]) + "|" + decodeURIComponent(q[1]); } catch (e) {}
+    }
+    return selectSemKey();
+  }
+
+  function handleKbJson(json, reqKey) {
+    var courses = parseZfJsonKbList(json.kbList);
+    var k = reqKey || selectSemKey();
     state.sawXhr = true;
+    // 下拉框已经换成别的学期了：这次返回的不显示，只记下这学期有没有课
+    if (k !== selectSemKey()) {
+      onSemResult(k, courses.length);
+      return;
+    }
+    state.xhrCourses = courses;
     markRefreshed();
     try {
       var ks = Object.keys(json);
@@ -657,7 +737,6 @@
     if (json.xsxx && json.xsxx.XNMC) {
       state.semesterText = json.xsxx.XNMC + " 第" + (json.xsxx.XQMMC || "") + "学期";
     }
-    var k = selectSemKey();
     var calStart = startFromRqazcList(json.rqazcList);
     if (calStart) {
       state.anchors.cal[k] = { start: calStart, src: "cal" };
@@ -670,9 +749,11 @@
         savePrefs();
       }
     }
-    state.autoProbeBusy = false;
     // 等教务页面自己也处理完这次返回，再把学期、课程、周次一起换掉
     setTimeout(function () {
+      // 自动找学期时这学期没课，会接着去查下一个：先别换，继续转圈
+      onSemResult(k, courses.length);
+      if (state.auto.probe && state.auto.sent && state.auto.probe !== k) return;
       finishLoading(true);
       state.viewSemKey = selectSemKey();
       if (state.pendingWeekReset) {
@@ -894,26 +975,36 @@
     return res;
   }
 
+  function optionText(sel, v) {
+    for (var i = 0; i < sel.options.length; i++) {
+      if (String(sel.options[i].value) === v) return String(sel.options[i].text || "").trim();
+    }
+    return "";
+  }
+
+  // 正在显示的学期，例如"2026-2027 第1学期"
   function readSemesterInfo() {
-    if (state.semesterText) return state.semesterText;
     var xnm = document.getElementById("xnm");
     var xqm = document.getElementById("xqm");
-    if (xnm && xqm) {
-      var yText = xnm.options && xnm.selectedIndex >= 0 ? xnm.options[xnm.selectedIndex].text : xnm.value;
-      var tText = xqm.options && xqm.selectedIndex >= 0 ? xqm.options[xqm.selectedIndex].text : xqm.value;
-      if (yText) return yText.trim() + " \u7B2C" + (tText || "").trim() + "\u5B66\u671F";
+    var k = semKey();
+    if (xnm && xqm && k !== "_") {
+      var p = k.split("|");
+      var yText = optionText(xnm, p[0]);
+      if (yText) return yText + " \u7B2C" + optionText(xqm, p[1]) + "\u5B66\u671F";
     }
+    if (state.semesterText) return state.semesterText;
     var m = (document.body && document.body.innerText || "").match(/20\d{2}-20\d{2}\u5B66\u5E74\u7B2C\d+\u5B66\u671F/);
     if (m) return m[0];
     return "\u6211\u7684\u8BFE\u8868";
   }
 
-  function setSelectAndQuery(xnmVal, xqmVal) {
+  function setSelectAndQuery(key) {
     var xnm = document.getElementById("xnm");
     var xqm = document.getElementById("xqm");
     if (!xnm || !xqm) return false;
-    xnm.value = xnmVal;
-    xqm.value = xqmVal;
+    var p = String(key).split("|");
+    xnm.value = p[0];
+    xqm.value = p[1];
     try {
       xnm.dispatchEvent(new Event("change", { bubbles: true }));
       xqm.dispatchEvent(new Event("change", { bubbles: true }));
@@ -927,79 +1018,116 @@
     return true;
   }
 
-  function rememberCurrentSemester() {
-    var xnm = document.getElementById("xnm");
-    var xqm = document.getElementById("xqm");
-    if (!xnm || !xqm) return;
-    if (xnm.value && xqm.value && (state.savedXnm !== xnm.value || state.savedXqm !== xqm.value)) {
-      state.savedXnm = String(xnm.value);
-      state.savedXqm = String(xqm.value);
-      savePrefs();
+  // ---- 自动找学期 ----
+  // 教务页面默认选的学期不一定对（学校的学年下拉框里有 2029-2030 这种还没到的学年）。
+  // 打开课表页时按日期（有 App 校历就按校历）算出本学期：先查本学期，没课再查上学期，
+  // 都没课就停在本学期。用户自己换过学期以后就不再自动换。
+  function autoStep() {
+    var a = state.auto;
+    if (a.done || a.probe || state.userPickedSem) return;
+    if (!document.getElementById("xnm") || !document.getElementById("xqm")) return;
+    if (!a.pageKey) a.pageKey = selectSemKey();
+    if (!a.queue) {
+      var cur = currentTerm();
+      a.target = termKey(cur) || "";
+      // 下拉框里认不出学期：就用页面默认的
+      if (!a.target) { a.done = true; return; }
+      a.queue = [a.target];
+      var pk = termKey(prevTerm(cur));
+      if (pk) a.queue.push(pk);
     }
+    var sel = selectSemKey();
+    while (a.queue.length) {
+      var k = a.queue[0];
+      var n = state.semCount[k];
+      if (n === undefined) {
+        a.probe = k;
+        if (k === sel && !a.waited) {
+          // 页面默认就是这个学期：先等页面自己的查询，等不到再自己查
+          a.waited = true;
+          a.sent = false;
+          a.timer = setTimeout(probeTimeout, 3500);
+        } else {
+          a.sent = true;
+          a.timer = setTimeout(probeTimeout, 8000);
+          setSelectAndQuery(k);
+        }
+        return;
+      }
+      if (n > 0) break;
+      a.queue.shift();
+    }
+    // 找到有课的学期；都没课就回到本学期。还没选上的话再查一次，结果回来才算找完
+    var dest = a.queue.length ? a.queue[0] : a.target;
+    if (dest !== sel) {
+      a.probe = dest;
+      a.sent = true;
+      a.timer = setTimeout(probeTimeout, 8000);
+      setSelectAndQuery(dest);
+      return;
+    }
+    a.done = true;
   }
 
-  function buildSemesterCandidates() {
-    var xnm = document.getElementById("xnm");
-    var xqm = document.getElementById("xqm");
-    if (!xnm || !xqm) return [];
-    var curKey = xnm.value + "|" + xqm.value;
-    var years = [];
-    for (var i = 0; i < xnm.options.length; i++) {
-      var ov = String(xnm.options[i].value || "").trim();
-      var ot = String(xnm.options[i].text || "").trim();
-      if (ov && /^\d{4}/.test(ot)) years.push({ v: ov, t: ot, yr: parseInt(ot.slice(0, 4), 10) || 0 });
-    }
-    // Sort years descending (most recent first)
-    years.sort(function (a, b) { return b.yr - a.yr; });
-    var terms = [];
-    for (var j = 0; j < xqm.options.length; j++) {
-      var tv = String(xqm.options[j].value || "").trim();
-      var tt = String(xqm.options[j].text || "").trim();
-      if (tv && tt) terms.push({ v: tv, t: tt, score: tt === "1" ? 0 : (tt === "2" ? 1 : 2) });
-    }
-    terms.sort(function (a, b) { return a.score - b.score; });
+  // 查到一个学期的结果（n 门课）
+  function onSemResult(k, n) {
+    state.semCount[k] = n;
+    var a = state.auto;
+    if (a.probe !== k) return;
+    clearTimeout(a.timer);
+    a.probe = "";
+    a.sent = false;
+    autoStep();
+  }
 
-    var cands = [];
-    var seen = {};
-    seen[curKey] = true;
-    // 上次有课的学期先试
-    var savedKey = state.savedXnm + "|" + state.savedXqm;
-    if (state.savedXnm && state.savedXqm && !seen[savedKey] && hasOption(xnm, state.savedXnm) && hasOption(xqm, state.savedXqm)) {
-      seen[savedKey] = true;
-      cands.push({ xnm: state.savedXnm, xqm: state.savedXqm });
+  function probeTimeout() {
+    var a = state.auto;
+    var k = a.probe;
+    if (!k) return;
+    if (!a.sent) {
+      // 页面自己的查询没等到结果：自己查一次
+      a.probe = "";
+      autoStep();
+      return;
     }
-    // Try most recent 3 academic years, preferring term "1" first
-    var maxYears = Math.min(3, years.length);
-    for (var ti = 0; ti < terms.length; ti++) {
-      for (var yi = 0; yi < maxYears; yi++) {
-        var key = years[yi].v + "|" + terms[ti].v;
-        if (!seen[key]) {
-          seen[key] = true;
-          cands.push({ xnm: years[yi].v, xqm: terms[ti].v });
-        }
+    // 钩不到教务接口时，只能看页面上显示的
+    if (!state.sawXhr && selectSemKey() === k) {
+      var n = domCourseCount();
+      if (n > 0 || isServerNoSchedule()) {
+        onSemResult(k, n);
+        return;
       }
     }
-    return cands;
+    // 网太慢，等不到：停在这个学期，不再自动换
+    a.probe = "";
+    a.sent = false;
+    a.done = true;
+    if (qShadow("#" + ROOT_ID)) render();
   }
 
-  // 默认学期没有课表时，自动试最近几个学期（上次有课的学期先试）。
-  // 用户自己选的学期就算没课也不跳走。
-  function tryAutoLocateSemester() {
-    if (state.autoProbeBusy || state.userPickedSem) return;
-    if (!document.getElementById("xnm") || !document.getElementById("xqm")) return;
-    var confirmedEmpty = isServerNoSchedule() || (state.xhrCourses !== null && state.xhrCourses.length === 0);
-    if (!confirmedEmpty) return;
-    if (state.autoProbeCount >= 4) return;
-    if (!state.autoProbeQueue) state.autoProbeQueue = buildSemesterCandidates();
-    if (!state.autoProbeQueue || state.autoProbeQueue.length === 0) return;
-    var next = state.autoProbeQueue.shift();
-    state.autoProbeCount++;
-    state.autoProbeBusy = true;
-    setSelectAndQuery(next.xnm, next.xqm);
-    setTimeout(function () {
-      state.autoProbeBusy = false;
-      refreshFromPage();
-    }, 900);
+  function stopAuto() {
+    var a = state.auto;
+    clearTimeout(a.timer);
+    a.probe = "";
+    a.sent = false;
+    a.done = true;
+  }
+
+  // App 校历的周次晚到、跟原来算的本学期不一样：重新找一次（最多两次）
+  function relocateIfNeeded() {
+    var a = state.auto;
+    if (!a.queue || state.userPickedSem || a.relocs >= 2) return;
+    var tk = termKey(currentTerm());
+    if (!tk || tk === a.target) return;
+    a.relocs++;
+    a.done = false;
+    a.queue = null;
+    if (!a.probe) autoStep();
+  }
+
+  function domCourseCount() {
+    var tbl = findScheduleTable(document);
+    return tbl ? parseTableDom(tbl).length : 0;
   }
 
   function clickOriginalQuery() {
@@ -1020,6 +1148,11 @@
   function isServerNoSchedule() {
     var txt = (document.body && document.body.innerText) || "";
     return txt.indexOf("\u5C1A\u65E0\u60A8\u7684\u8BFE\u8868") !== -1 || txt.indexOf("\u6682\u65E0\u8BFE\u8868") !== -1;
+  }
+
+  // 这学期确定没课：教务返回了空列表，或者页面上写着"尚无您的课表"
+  function noSchedule() {
+    return (state.xhrCourses !== null && state.xhrCourses.length === 0 && !state.loading) || isServerNoSchedule();
   }
 
   function applyMobileViewport(enable) {
@@ -1375,6 +1508,7 @@
           state.userPickedSem = true;
           state.homeSemKey = semKey();
         }
+        stopAuto();
         state.pendingWeekReset = true;
         xnm.value = sheet.querySelector("#ykb-sel-xnm").value;
         xqm.value = sheet.querySelector("#ykb-sel-xqm").value;
@@ -1400,6 +1534,10 @@
     lines.push("URL: " + location.href);
     lines.push("课程来源: " + (state.xhrCourses ? "XHR(" + state.xhrCourses.length + ")" : "DOM") + " | 总课程: " + state.courses.length + " | 第" + state.selectedWeek + "周: " + state.lastDisplayCount + " 门");
     lines.push("学期: " + k + (state.userPickedSem ? "（手动切换过，原学期 " + state.homeSemKey + "）" : ""));
+    var au = state.auto;
+    var xnmEl = document.getElementById("xnm");
+    lines.push("  本学期: " + (termKey(currentTerm()) || "认不出") + " | 页面默认: " + (au.pageKey || "-") + " | 自动: " + (au.probe ? "在查 " + au.probe : (au.done ? "完成" : "未开始")) + " | 已查: " + (JSON.stringify(state.semCount) || "-"));
+    if (xnmEl && xnmEl.options.length) lines.push("  学年选项: " + xnmEl.options[0].text + " … " + xnmEl.options[xnmEl.options.length - 1].text + "（" + xnmEl.options.length + " 个）");
     lines.push("本周: " + (an ? "第" + currentWeek() + "周 | 来源: " + (SRC_LABEL[an.src] || an.src) + " | 第1周周一: " + an.start : "未知"));
     lines.push("  手动: " + (a.manual[k] || "-") + " | 课表接口: " + (a.cal[k] ? a.cal[k].start + " (" + a.cal[k].src + ")" : "-"));
     lines.push("  App校历: " + (a.app ? a.app.start + "（" + a.app.at + " 是第" + a.app.week + "周）" : "-") + " | 旧版: " + (a.legacy || "-"));
@@ -1500,7 +1638,7 @@
     var sel = state.selectedWeek;
     var isCur = phase === "in" && sel === cw;
     var monday = weekMonday(sel);
-    var busy = state.loading || state.autoProbeBusy;
+    var busy = state.loading || !!state.auto.probe;
 
     var activeList = [];
     var inactiveList = [];
@@ -1624,7 +1762,7 @@
 
     // 没有课可显示时，课表中间写一行字（加载中只转圈）
     if (displayList.length === 0) {
-      var waitingFirst = !state.sawXhr && !isServerNoSchedule() && Date.now() - state.startedAt < 8000;
+      var waitingFirst = !state.sawXhr && !noSchedule() && Date.now() - state.startedAt < 8000;
       html += '<div class="ykb-center">';
       if (state.courses.length === 0 && (busy || waitingFirst)) {
         html += '<i class="ykb-spin big go"></i>';
@@ -1646,7 +1784,7 @@
         if (nextW) btns += '<button id="ykb-empty-next" data-wk="' + nextW + '">看第' + nextW + "周</button>";
         if (phase === "in" && !isCur) btns += '<button id="ykb-empty-cur">回本周</button>';
         if (btns) html += '<div class="btns">' + btns + "</div>";
-      } else if (isServerNoSchedule()) {
+      } else if (noSchedule()) {
         html += '<div class="t">这学期没有课表</div>';
         html += '<div class="s">' + escapeHtml(readSemesterInfo()) + "</div>";
         html += '<div class="btns"><button id="ykb-empty-sem">换学期</button><button id="ykb-empty-retry">重新查询</button></div>';
@@ -1763,15 +1901,23 @@
   // ---- Refresh & Observe ----
   function refreshFromPage() {
     if (!isSchedulePage()) return;
+    autoStep();
     if (!state.loading) state.viewSemKey = selectSemKey();
 
+    var a = state.auto;
     var list = [];
     if (state.xhrCourses && state.xhrCourses.length > 0) {
       list = state.xhrCourses;
-    } else {
+    } else if (!(a.probe && a.sent)) {
+      // 自动找学期、正在查别的学期时，页面上的表格还是旧学期的，不读
       var tbl = findScheduleTable(document);
       if (tbl) list = parseTableDom(tbl);
       if (list.length > 0 && !state.lastRefresh) markRefreshed();
+    }
+    // 在等页面自己的第一次查询（脚本注入前发出去的请求钩不到）：看页面上显示的结果
+    if (a.probe && !a.sent && !state.xhrCourses && selectSemKey() === a.probe) {
+      if (list.length > 0) onSemResult(a.probe, list.length);
+      else if (isServerNoSchedule()) onSemResult(a.probe, 0);
     }
     list = dedupeCourses(list);
     // 正在查询时，新数据回来之前先留着旧课表，不让课表突然变空
@@ -1792,17 +1938,11 @@
     if (list !== state.courses) buildColorMap(list);
     state.courses = list;
     state.active = true;
-    if (list.length > 0) {
-      rememberCurrentSemester();
-      state.autoProbeBusy = false;
-    } else {
-      tryAutoLocateSemester();
-    }
 
     if (!state.userPickedWeek) state.selectedWeek = autoWeek();
     else state.selectedWeek = Math.max(1, Math.min(state.maxWeek, state.selectedWeek));
 
-    var sig = [list.length, list[0] ? list[0].name + list[0].room : "", readSemesterInfo(), isServerNoSchedule() ? 1 : 0, semKey(), state.selectedWeek, state.autoProbeBusy ? 1 : 0, state.loading ? 1 : 0].join("|");
+    var sig = [list.length, list[0] ? list[0].name + list[0].room : "", readSemesterInfo(), isServerNoSchedule() ? 1 : 0, semKey(), state.selectedWeek, a.probe ? 1 : 0, state.loading ? 1 : 0].join("|");
     if (sig !== state.lastHash || !qShadow("#" + ROOT_ID)) {
       state.lastHash = sig;
       render();
