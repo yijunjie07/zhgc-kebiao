@@ -10,7 +10,7 @@ patch/                      只放会进 App 的东西（服务器按它判断�
   release_info.py           生成一键更新用的 dist/latest.json
   core/                     核心：跟具体功能无关
     java/                   我们的 Java 类：ZhgcInjector 注入器、ZhgcSwitch 补丁开关、ZhgcDelta 增量更新、
-                            ZhgcPicker + ZhgcPickActivity 网页里一次选多张图片、ZhgcBridge 给网页的 zhgcNative（触感、锁住外层滚动）
+                            ZhgcPicker + ZhgcPickActivity 网页里一次选多张图片、ZhgcBridge 给网页的 zhgcNative（触感、锁住外层滚动、显示 / 收起键盘）
     smali/                  上面的 Java 生成的 smali（dev/make-smali.sh），apply.py 放进 App
     about.js                「我的 → 关于」页：补丁版本、检查更新、增量更新；补丁设置页
     settings.css            补丁设置页的样式
@@ -34,7 +34,7 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 3. **「我的 → 关于」页**（只在设置了 `UPDATE_URL` 时）：`app-service.js` 最前面插 `core/about.js`，再改关于页：版本号、「检查更新」、下面加一行「补丁设置 ›」；再注册我们的「补丁设置」页（见「补丁设置」）。
 4. **我们的 Java 类**（`core/java/`）放进 `MyWebViewClient` 所在的 smali 目录（classes3，离 dex 上限还远）。改了 Java 要运行 `dev/make-smali.sh`（javac → d8 → apktool 反编译）重新生成 `core/smali/`，一起提交。
 5. **网页选文件**：App 原来的选文件（`MyWebChromeClient.onShowFileChooser`）一次只能选一个、打开通用的文件选择器。`apply.py` 在它开头（注解后面）插 `ZhgcPicker.open(webView, callback, params)`：网页要的是「多选 + 只要图片」（`<input type="file" accept="image/*" multiple>`）时由我们接管，打开 `ZhgcPickActivity`（透明的中转页面，`apply.py` 登记在 `AndroidManifest.xml` 里）：安卓 13 起用系统照片选择器，更早的用 `ACTION_GET_CONTENT` + 多选。别的情况、补丁开关关着，还走 App 原来的。功能的网页脚本只要用标准的 `<input type="file" multiple>`。
-6. **给网页的接口 `window.zhgcNative`**（`ZhgcBridge`）：`apply.py` 在 `UtsWebviewComponent` 里 App 注册 `jsAndroid` 那一句后面插 `ZhgcBridge.attach(webview)`。现在有 `haptic(kind)` 系统触感、`lockScroll(on)` 键盘弹出时别让 App 外层的滚动容器抢网页的滑动（见 [homework.md](homework.md)「键盘、滑动、震动」）。只能震一下、改窗口的键盘模式，别的做不了。
+6. **给网页的接口 `window.zhgcNative`**（`ZhgcBridge`）：`apply.py` 在 `UtsWebviewComponent` 里 App 注册 `jsAndroid` 那一句后面插 `ZhgcBridge.attach(webview)`。现在有 `haptic(kind)` 系统触感、`lockScroll(on)` 键盘弹出时别让 App 外层的滚动容器抢网页的滑动、`keyboard(show)` 显示 / 收起键盘（见 [homework.md](homework.md)「键盘、滑动、震动」），`version()` 现在是 3。只能震一下、改窗口的键盘模式、显示 / 收起键盘，别的做不了。
 
 ## 怎么加一个功能
 

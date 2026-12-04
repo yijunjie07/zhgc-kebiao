@@ -30,7 +30,7 @@
         }
     .end annotation
 
-    .line 58
+    .line 62
     iput-object p1, p0, Lcom/zhgc/kebiao/ZhgcBridge$2;->val$b:Lcom/zhgc/kebiao/ZhgcBridge;
 
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
@@ -43,7 +43,7 @@
 .method public onTouch(Landroid/view/View;Landroid/view/MotionEvent;)Z
     .locals 1
 
-    .line 61
+    .line 65
     iget-object v0, p0, Lcom/zhgc/kebiao/ZhgcBridge$2;->val$b:Lcom/zhgc/kebiao/ZhgcBridge;
 
     invoke-static {v0}, Lcom/zhgc/kebiao/ZhgcBridge;->access$000(Lcom/zhgc/kebiao/ZhgcBridge;)Z
@@ -52,7 +52,7 @@
 
     if-eqz v0, :cond_1
 
-    .line 62
+    .line 66
     invoke-virtual {p2}, Landroid/view/MotionEvent;->getActionMasked()I
 
     move-result p2
@@ -63,7 +63,7 @@
 
     if-ne p2, v0, :cond_1
 
-    .line 64
+    .line 68
     :cond_0
     invoke-virtual {p1}, Landroid/view/View;->getParent()Landroid/view/ViewParent;
 
@@ -73,7 +73,7 @@
 
     const/4 p2, 0x1
 
-    .line 66
+    .line 70
     invoke-interface {p1, p2}, Landroid/view/ViewParent;->requestDisallowInterceptTouchEvent(Z)V
 
     :cond_1

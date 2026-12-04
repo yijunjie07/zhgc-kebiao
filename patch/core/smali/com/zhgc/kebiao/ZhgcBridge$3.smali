@@ -43,7 +43,7 @@
         }
     .end annotation
 
-    .line 83
+    .line 87
     iput-boolean p2, p0, Lcom/zhgc/kebiao/ZhgcBridge$3;->val$on:Z
 
     iput-object p1, p0, Lcom/zhgc/kebiao/ZhgcBridge$3;->this$0:Lcom/zhgc/kebiao/ZhgcBridge;
@@ -58,20 +58,20 @@
 .method public run()V
     .locals 2
 
-    .line 86
+    .line 90
     iget-boolean v0, p0, Lcom/zhgc/kebiao/ZhgcBridge$3;->val$on:Z
 
-    .line 89
+    .line 93
     iget-object v1, p0, Lcom/zhgc/kebiao/ZhgcBridge$3;->this$0:Lcom/zhgc/kebiao/ZhgcBridge;
 
     if-eqz v0, :cond_0
 
-    .line 87
+    .line 91
     invoke-static {v1}, Lcom/zhgc/kebiao/ZhgcBridge;->access$100(Lcom/zhgc/kebiao/ZhgcBridge;)V
 
     return-void
 
-    .line 89
+    .line 93
     :cond_0
     invoke-virtual {v1}, Lcom/zhgc/kebiao/ZhgcBridge;->stopIme()V
 

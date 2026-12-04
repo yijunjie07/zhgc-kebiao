@@ -413,6 +413,7 @@
       '<input type="file" accept="image/*" multiple style="display:none">';
     document.body.appendChild(root);
     ui.ed = sr.querySelector(".ed");
+    ui.ed.setAttribute("inputmode", "none"); // 一开始键盘是收着的
     ui.body = sr.querySelector(".body");
     ui.stat = sr.querySelector(".stat");
     ui.card = sr.querySelector(".card");
@@ -434,11 +435,9 @@
     // 但键盘收着时（焦点还在正文上），点按钮浏览器会把键盘叫出来：先让正文失去焦点，选区记着，要改文字时再还回去
     sr.addEventListener("pointerdown", function (e) {
       if (e.target.closest && e.target.closest(".zh-img")) {
-        if (sr.activeElement === ui.ed && !root.hasAttribute("data-kb")) ui.ed.blur();
         return;
       }
       if (!e.target.closest || e.target.closest(".ed,input,.body")) return;
-      if (!root.hasAttribute("data-kb") && sr.activeElement === ui.ed) ui.ed.blur();
       var b = e.target.closest("button");
       var knob = b && b.getAttribute("data-act") === "cursor";
       if (b && !b.disabled && !knob) {
@@ -507,6 +506,7 @@
       ui.ed.focus();
       s.selectAllChildren(ui.ed);
       s.collapseToEnd();
+      kbShow();
     });
     if (window.visualViewport) {
       visualViewport.addEventListener("resize", fit);
@@ -623,8 +623,10 @@
     root.style.top = top + "px";
     root.style.bottom = "auto";
     root.style.height = h + "px";
-    if (innerHeight - h > 120) root.setAttribute("data-kb", "");
+    var kb = innerHeight - h > 120, was = root.hasAttribute("data-kb");
+    if (kb) root.setAttribute("data-kb", "");
     else root.removeAttribute("data-kb");
+    if (was && !kb) kbQuiet(true); // 键盘收起来了（比如按了返回键）：设回 none，点按钮不会再把它叫出来
     if (ui.pop && ui.pop.classList.contains("in")) placePop(popRight); // 键盘出来 / 收起：菜单跟着挪，不关（正在收回的不管）
   }
 
@@ -755,6 +757,48 @@
     if (!sc) return e.preventDefault();
     var up = sc.scrollTop > 0, down = sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1;
     if ((dy > 0 && !up) || (dy < 0 && !down)) e.preventDefault();
+  }
+
+  // ---- 键盘（照 fluxdo）：点正文才弹键盘；工具操作（加粗、插图片、移动光标……）不动键盘；
+  // 键盘开着时展开面板就收起键盘（正文还拿着焦点），收起面板再把键盘还回来。
+  // 做法（实测这个 WebView 里 navigator.virtualKeyboard 和 virtualkeyboardpolicy 都不管用）：
+  // 键盘收着时正文是 inputmode="none"——点按钮、程序里 focus 都不会把键盘叫出来；点正文时去掉它，让 App 弹键盘；
+  // 要收键盘时让 App 收（zhgcNative.keyboard，见 ZhgcBridge），再设回 none。键盘自己没了（按返回键）也设回 none
+  var panelKb = false; // 展开面板时键盘是不是开着（收起面板时还回去）
+  function nat() {
+    return window.zhgcNative && window.zhgcNative.keyboard ? window.zhgcNative : null;
+  }
+  function kbOpen() {
+    return !!root && root.hasAttribute("data-kb");
+  }
+  function kbQuiet(on) {
+    if (!ui.ed) return;
+    if (on) ui.ed.setAttribute("inputmode", "none");
+    else ui.ed.removeAttribute("inputmode");
+  }
+  var kbT = 0;
+  function kbShow() {
+    kbQuiet(false);
+    try {
+      if (nat()) nat().keyboard(true);
+      else if (navigator.virtualKeyboard) navigator.virtualKeyboard.show();
+    } catch (e) {}
+    clearTimeout(kbT);
+    kbT = setTimeout(function () {
+      if (root && !kbOpen()) kbQuiet(true); // 键盘没出来：还是设回 none
+    }, 1200);
+  }
+  function kbHide() {
+    clearTimeout(kbT);
+    kbQuiet(true);
+    try {
+      if (nat()) nat().keyboard(false);
+      else if (sr.activeElement === ui.ed) ui.ed.blur(); // 旧的 App 没有这个接口：让正文失去焦点
+    } catch (e) {}
+  }
+  function kbRestore() {
+    restore();
+    kbShow();
   }
 
   // ---- 震动、按下反馈 ----
@@ -923,7 +967,7 @@
       if (!d.open0 && dy > 0) {
         // 收着往下拖：收起键盘
         cdrag = null;
-        if (sr.activeElement === ui.ed) ui.ed.blur();
+        kbHide();
         unpressNow();
         return;
       }
@@ -939,7 +983,8 @@
       card.style.transition = "none";
       if (!d.open0) {
         d.hc = card.getBoundingClientRect().height;
-        if (sr.activeElement === ui.ed) ui.ed.blur();
+        panelKb = kbOpen();
+        if (panelKb) kbHide();
         panelOpen = true;
         customizing = false;
         drawPanel();
@@ -968,7 +1013,7 @@
     ui.card.classList.remove("drag");
     if (!d.active) {
       if (d.handle && e && e.type === "pointerup") {
-        if (panelOpen) closePanel();
+        if (panelOpen) closePanel(true);
         else openPanel();
       }
       return;
@@ -991,6 +1036,10 @@
       customizing = false;
       drawPanel();
     }, open ? 290 : 210);
+    if (!open && panelKb) {
+      panelKb = false;
+      kbRestore(); // 拖着收起面板：之前键盘开着就还回去
+    }
     setTimeout(function () { dragSuppress = false; }, 50);
   }
   var dragSuppress = false;
@@ -1010,7 +1059,11 @@
   // 把焦点和选区还给正文（点工具按钮之前）
   function restore() {
     var s = sel();
-    ui.ed.focus({ preventScroll: true });
+    if (sr.activeElement !== ui.ed) ui.ed.focus({ preventScroll: true });
+    var cur = s.rangeCount ? s.getRangeAt(0) : null;
+    // 选区本来就在正文里、和记下的一样：别重设（重设会让浏览器忘掉「接下来打的字加粗」，空白处连点两下粗体关不掉）
+    if (cur && ui.ed.contains(cur.startContainer) && (!range || (cur.startContainer === range.startContainer &&
+      cur.startOffset === range.startOffset && cur.endContainer === range.endContainer && cur.endOffset === range.endOffset))) return;
     if (range && ui.ed.contains(range.startContainer)) {
       s.removeAllRanges();
       s.addRange(range);
@@ -1312,7 +1365,8 @@
 
   function openPanel() {
     closePop();
-    ui.ed.blur(); // 收起键盘，给面板腾地方
+    panelKb = kbOpen();
+    if (panelKb) kbHide(); // 键盘开着：收起来给面板腾地方（正文还拿着焦点）
     animateCard(function () {
       panelOpen = true;
       customizing = searching = false;
@@ -1320,11 +1374,15 @@
       ui.pbody.scrollTop = 0;
     }, true);
   }
-  function closePanel() {
+  // restore：之前键盘开着就还回去（点 ⌄、点小横条收起时）；在面板里选了工具就不还（比如选图片，不要弹键盘）
+  function closePanel(restoreKb) {
     animateCard(function () {
       panelOpen = customizing = searching = false;
       drawPanel();
     }, false);
+    if (panelKb && restoreKb) kbRestore();
+    else if (kbOpen()) kbHide(); // 在面板里选了工具（比如搜索时键盘开着）：收起键盘
+    panelKb = false;
   }
 
   function runTool(id, btn) {
@@ -1362,7 +1420,7 @@
     if (tool) return runTool(tool, b);
     if (act === "send") return submit();
     if (act === "open") return openPanel();
-    if (act === "close-panel") return closePanel();
+    if (act === "close-panel") return closePanel(true);
     if (act === "search") {
       searching = true;
       searchText = "";
@@ -1410,7 +1468,14 @@
   // 正文里点图片：× 删掉；没传上的点一下重试
   function onEditorClick(e) {
     var w = e.target.closest && e.target.closest(".zh-img");
-    if (!w) return;
+    if (!w) {
+      // 点的是正文：弹键盘（键盘收着时正文是 inputmode=none，拿到焦点不会自己弹）；面板开着就先收起面板
+      if (panelOpen) {
+        panelKb = false;
+        closePanel();
+      }
+      return kbShow();
+    }
     var id = w.getAttribute("data-zh");
     var it = items[id];
     if (e.target.closest(".px")) {
@@ -1456,11 +1521,19 @@
     pop.style.setProperty("--oy", ar ? Math.round(ar.top + ar.height / 2 - pr.top) + "px" : "100%");
     void pop.offsetWidth;
     pop.classList.add("in");
+    popKb = kbOpen();
     if (bind) bind(pop);
   }
+  var popKb = false; // 打开小窗时键盘开着没有
   function closePop() {
     if (!ui.pop || ui.pop.style.display !== "block") return;
     var pop = ui.pop, mask = ui.mask;
+    // 小窗里的输入框（比如链接地址）拿着焦点：还给正文，键盘回到打开小窗之前的样子（不然输入框一删，焦点和键盘都没了）
+    if (pop.contains(sr.activeElement)) {
+      restore();
+      if (popKb) kbShow();
+      else kbHide();
+    }
     mask.style.display = "none";
     pop.classList.remove("in");
     pop.classList.add("out");
@@ -1587,6 +1660,7 @@
 
   // ---- 图片 ----
   function pickImages() {
+    kbHide(); // 选图片、确认、上传都不要键盘
     ui.input.value = "";
     ui.input.click();
   }
@@ -1602,7 +1676,7 @@
   function openConfirm(files) {
     closePop();
     if (panelOpen) closePanel();
-    if (sr.activeElement === ui.ed) ui.ed.blur();
+    kbHide();
     batch = { list: files.map(function (f) { return { file: f, name: f.name || "image.jpg", url: URL.createObjectURL(f), canvas: null }; }), i: 0, q: 85 };
     var lay = document.createElement("div");
     lay.className = "layer";

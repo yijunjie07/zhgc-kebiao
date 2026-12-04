@@ -30,7 +30,7 @@
         }
     .end annotation
 
-    .line 47
+    .line 51
     iput-object p1, p0, Lcom/zhgc/kebiao/ZhgcBridge$1;->val$b:Lcom/zhgc/kebiao/ZhgcBridge;
 
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
@@ -49,14 +49,14 @@
 .method public onViewDetachedFromWindow(Landroid/view/View;)V
     .locals 1
 
-    .line 54
+    .line 58
     iget-object p1, p0, Lcom/zhgc/kebiao/ZhgcBridge$1;->val$b:Lcom/zhgc/kebiao/ZhgcBridge;
 
     const/4 v0, 0x0
 
     invoke-static {p1, v0}, Lcom/zhgc/kebiao/ZhgcBridge;->access$002(Lcom/zhgc/kebiao/ZhgcBridge;Z)Z
 
-    .line 55
+    .line 59
     iget-object p1, p0, Lcom/zhgc/kebiao/ZhgcBridge$1;->val$b:Lcom/zhgc/kebiao/ZhgcBridge;
 
     invoke-virtual {p1}, Lcom/zhgc/kebiao/ZhgcBridge;->stopIme()V

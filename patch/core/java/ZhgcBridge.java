@@ -6,6 +6,7 @@ import android.content.ContextWrapper;
 import android.view.HapticFeedbackConstants;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewParent;
@@ -13,12 +14,15 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
 /**
- * 给网页用的一个小接口 window.zhgcNative：系统触感（haptic）和锁住外层滚动（lockScroll）。网页的 navigator.vibrate 只能按毫秒震，
+ * 给网页用的一个小接口 window.zhgcNative：系统触感（haptic）、锁住外层滚动（lockScroll）、显示 / 收起键盘（keyboard）。网页的 navigator.vibrate 只能按毫秒震，
  * 太短感觉不到，而且手指刚按下时还常被浏览器拦着；系统触感就是 App 里点按钮那种清脆的「哒」，还会跟着系统设置走
  * （关了触感就不震）。
  *
  * apply.py 在 UtsWebviewComponent 里 App 注册自己的 jsAndroid 接口那一句后面插 ZhgcBridge.attach(webview)，
- * 所以网页一打开就有。接口只能让手机震一下、让外层容器别抢网页的滑动，别的什么都做不了。
+ * 所以网页一打开就有。接口只能让手机震一下、改窗口的键盘模式、显示 / 收起键盘，别的什么都做不了。
+ *
+ * keyboard：网页的 navigator.virtualKeyboard.show/hide 和 virtualkeyboardpolicy 在这个 WebView 里不管用（实测），
+ * 交作业页要「点工具不动键盘、展开面板收起键盘、收起面板还回来」，显示 / 收起键盘由这里调系统的输入法。
  *
  * lockScroll：App 打开网页的页面最外层是一个能上下滚的容器（weex 的 DCWXScrollView），网页的高度是写死的；
  * 窗口是 adjustResize，键盘一弹出窗口变矮，这个容器就能滚了，手指在网页上一滑就被它抢走（整页带着 App 标题栏一起滚，
@@ -154,8 +158,32 @@ public final class ZhgcBridge {
         }
     }
 
+    /** 显示 / 收起键盘（显示时网页里得有拿着焦点的输入框）。 */
+    @JavascriptInterface
+    public void keyboard(final boolean show) {
+        view.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    InputMethodManager imm = (InputMethodManager) view.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (imm == null) {
+                        return;
+                    }
+                    if (show) {
+                        view.requestFocus();
+                        imm.showSoftInput(view, 0);
+                    } else {
+                        imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+                    }
+                } catch (Throwable e) {
+                    // 不影响 App
+                }
+            }
+        });
+    }
+
     @JavascriptInterface
     public int version() {
-        return 2;
+        return 3;
     }
 }

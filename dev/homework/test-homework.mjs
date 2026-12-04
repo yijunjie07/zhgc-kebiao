@@ -143,8 +143,8 @@ try {
     // 每次地址都不一样（n=…），不然只有 # 后面不同时浏览器不会真的重新加载
     await send("Page.navigate", { url: `http://ijx.cqpue.edu.cn:${PORT}/integration_platform/studentApp.html?n=${++opened}&${qs}#/home` });
     await sleep(600);
-    // 假的 App 接口（触感、锁住外层滚动）
-    await js(`window.__lock = []; window.zhgcNative = { haptic() {}, lockScroll(v) { window.__lock.push(v); }, version() { return 2; } }`);
+    // 假的 App 接口（触感、锁住外层滚动、显示 / 收起键盘）
+    await js(`window.__lock = []; window.__kb = []; window.zhgcNative = { haptic() {}, lockScroll(v) { window.__lock.push(v); }, keyboard(v) { window.__kb.push(v); }, version() { return 3; } }`);
     await js(`localStorage.clear(); location.hash = "#/mobEditor"`);
     if (before) await js(before);
     await js(PAGE_JS);
@@ -587,7 +587,7 @@ try {
   await open();
   await type("abc");
   await js(`${SR}.querySelector('[data-act="cursor"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }))`);
-  check("键盘收着时按下卡片上的按钮：正文先失去焦点（不叫出键盘）", !(await js(`${SR}.activeElement === ${ED}`)));
+  check("键盘收着时按下卡片上的按钮：正文还是 inputmode=none（不叫出键盘），焦点不丢", (await js(`${ED}.getAttribute("inputmode")`)) === "none" && (await js(`${SR}.activeElement === ${ED}`)));
   await tap('[data-act="cursor"]');
   await js(`window.dispatchEvent(new Event("resize"))`);
   check("页面大小变了（键盘出来 / 收起）：菜单还开着", await js(`${SR}.querySelector(".pop").classList.contains("in")`));
@@ -681,6 +681,92 @@ try {
   check("预习：不换，还是学校原来的", !(await js(`!!document.getElementById("zhgc-hw")`)));
   await open("type=other");
   check("别处借用编辑器（不是交作业）：不换", !(await js(`!!document.getElementById("zhgc-hw")`)));
+
+  // ---- 键盘（照 fluxdo）：点工具不动键盘；展开面板收起键盘，点 ⌄ 收起面板再还回来；选图片不要键盘 ----
+  await open();
+  const kbState = () => js(`({ im: ${ED}.getAttribute("inputmode"), kb: window.__kb.join() })`);
+  // 假装键盘弹出 / 收起：可见区域矮 300px
+  const fakeKb = (on) => js(`(() => { const real = window.__realVV || (window.__realVV = window.visualViewport);
+    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => (${on} ? { offsetTop: 0, height: innerHeight - 300, addEventListener() {} } : real) });
+    dispatchEvent(new Event("resize")); })()`);
+  const tapEd = () => js(`(() => { const ed = ${ED}; ed.focus(); ed.click(); })()`);
+  let k = await kbState();
+  check("键盘收着时正文是 inputmode=none（点按钮、程序里 focus 都不会叫出键盘）", k.im === "none" && k.kb === "", k);
+  await tap('.qs [data-tool="bold"]');
+  k = await kbState();
+  check("键盘收着点工具：不动键盘", k.im === "none" && k.kb === "", k);
+  await tapEd();
+  k = await kbState();
+  check("点正文：去掉 none，让 App 弹键盘", k.im === null && k.kb === "true", k);
+  await fakeKb(true);
+  await tap('.qs [data-tool="italic"]');
+  k = await kbState();
+  check("键盘开着点工具：还开着", k.im === null && k.kb === "true", k);
+  await tap('[data-act="open"]');
+  await sleep(400);
+  k = await kbState();
+  check("展开面板：收起键盘，正文还拿着焦点", k.im === "none" && k.kb === "true,false" && (await js(`${SR}.activeElement === ${ED}`)), k);
+  await fakeKb(false);
+  await tap('[data-act="close-panel"]');
+  await sleep(400);
+  k = await kbState();
+  check("点 ⌄ 收起面板：之前开着的键盘还回来", k.im === null && k.kb === "true,false,true", k);
+  await fakeKb(true);
+  await tap('[data-act="open"]');
+  await sleep(400);
+  await fakeKb(false);
+  await tap('.pbody .tile[data-tool="hr"]');
+  await sleep(400);
+  k = await kbState();
+  check("在面板里选了工具：键盘不回来", k.im === "none" && k.kb === "true,false,true,false", k);
+  await tapEd();
+  await fakeKb(true);
+  await fakeKb(false);
+  check("键盘自己收起（按返回键）：设回 none", (await kbState()).im === "none");
+  await tap('[data-act="open"]');
+  await sleep(400);
+  await tapEd();
+  await sleep(400);
+  k = await kbState();
+  check("面板开着点正文：收起面板，弹键盘", k.im === null && /true$/.test(k.kb) && !(await js(`${SR}.querySelector(".card").classList.contains("open")`)), k);
+  // 空白处（没选字）点粗体：打开；再点：关掉（以前每次都重设选区，浏览器忘了开着，第二下又打开）
+  await open();
+  const boldOn = () => js(`${SR}.querySelector('.qs [data-tool="bold"]').classList.contains("on")`);
+  await tap('.qs [data-tool="bold"]');
+  const bo1 = await boldOn();
+  await tap('.qs [data-tool="bold"]');
+  const bo2 = await boldOn();
+  check("空白处点粗体：开；再点：关", bo1 === true && bo2 === false, { bo1, bo2 });
+  await tap('.qs [data-tool="bold"]');
+  await type("x");
+  check("开着粗体打字：字是粗的", /<b>x<\/b>|font-weight: ?(bold|700)/.test((await st()).html), (await st()).html);
+
+  // 链接小窗：输入框拿走焦点；关掉时焦点还给正文，键盘回到之前的样子
+  await fakeKb(true);
+  await tap('.qs [data-tool="link"]');
+  await sleep(300);
+  await tap('.pop [data-a="no"]');
+  k = await kbState();
+  check("键盘开着点「链接」再取消：焦点回到正文，键盘还开着", k.im === null && /true$/.test(k.kb) && (await js(`${SR}.activeElement === ${ED}`)), k);
+  await fakeKb(false);
+  await tap('.qs [data-tool="link"]');
+  await sleep(300);
+  await fakeKb(true); // 输入框弹出键盘
+  await tap('.pop [data-a="no"]');
+  k = await kbState();
+  check("键盘收着点「链接」再取消：键盘收起来", k.im === "none" && /false$/.test(k.kb) && (await js(`${SR}.activeElement === ${ED}`)), k);
+  await tapEd();
+  await fakeKb(true);
+  await tap('.qs [data-tool="image"]');
+  k = await kbState();
+  check("点「图片」：先收起键盘（选图、确认、上传都不要键盘）", k.im === "none" && /false$/.test(k.kb), k);
+  await fakeKb(false);
+  await setFiles([A]);
+  await sleep(500);
+  await tap('.layer [data-c="ok"]');
+  await sleep(600);
+  k = await kbState();
+  check("传完图片：键盘还是收着", k.im === "none" && /false$/.test(k.kb), k);
 
   // ---- 离开页面 ----
   await open();

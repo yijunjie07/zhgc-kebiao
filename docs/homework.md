@@ -57,6 +57,12 @@
   它改写了 `dispatchTouchEvent`，不理 `requestDisallowInterceptTouchEvent`。所以交作业页打开时让 App 把窗口改成 adjustNothing
   （每 300ms 看一眼，被改回去就再改），离开页面、网页从窗口上拿掉时改回原来的模式。adjustNothing 下网页的 `visualViewport` 照样会缩到键盘上面，
   我们的页面跟着它走；有的输入法报的高度比画出来的矮（实测约 16px），所以键盘开着时卡片离底边留 26px。
+- `keyboard(show)`：显示 / 收起键盘（系统的 `InputMethodManager`）。键盘什么时候出来照 fluxdo：只有点正文（或者面板里的搜索、链接小窗的输入框）才弹；
+  点工具（加粗、插图片、移动光标、编辑菜单……）不动键盘；键盘开着时展开面板就收起（正文还拿着焦点），点 ⌄ / 小横条收起面板再还回来，
+  在面板里选了工具就不还；点「图片」先收起，选图、确认、上传都不弹；小窗（链接）关掉时焦点还给正文，键盘回到打开小窗之前的样子。
+  做法：键盘收着时正文是 `inputmode="none"`，点按钮、程序里 `focus()` 都不会把键盘叫出来；点正文时去掉它，再让 App 弹；
+  要收时设回 `none` 再让 App 收；键盘自己没了（按返回键）也设回 `none`。实测这个 WebView 里 `navigator.virtualKeyboard.show/hide`
+  和 `virtualkeyboardpolicy="manual"` 都不管用，`inputmode="none"` 只能挡住「弹出来」，已经开着的键盘收不掉，所以收键盘要靠 App。
 - 网页里：滑动只给真的能滚的地方（正文写长了、展开的面板、上传队列竖着滚，常用一排横着滑），别的 `touchmove` 拦下来。
 
 ## 学校页面的几个名字（网站更新后可能会变）
