@@ -195,6 +195,7 @@ try {
   let s = await st();
   check("进提交页：盖上我们的编辑页（不加自己的标题栏），卡片上写作业名，发送按钮是「提交」", s && s.ctx === "学唱《立春》" && s.fabLabel === "提交" &&
     !(await js(`!!${SR}.querySelector(".top,.ttl")`)), s);
+  check("作业名左边有小图标（交作业是「回复」箭头）", await js(`!!${SR}.querySelector(".ctx .ci svg")`));
   check("什么都没写：发送是灰的，正文显示「写点什么吧…」，常用按钮是默认的", s && s.fab === "灰" && s.empty && s.quick.join() === "image,bold,italic,heading,ul,quote,link,undo", s);
   const look = await js(`(() => { const h = document.getElementById("zhgc-hw"), r = h.shadowRoot, b = h.getBoundingClientRect();
     const fab = r.querySelector(".send").getBoundingClientRect(), card = r.querySelector(".card").getBoundingClientRect();

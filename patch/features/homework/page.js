@@ -212,7 +212,8 @@
     "border-radius:26px;box-shadow:0 2px 10px rgba(0,0,0,.06);overflow:hidden}" +
     ".handle{width:36px;height:4px;border-radius:2px;background:#c4c6cf;margin:9px auto 3px}" +
     ".ctx{display:flex;align-items:center;height:56px;padding:0 8px 0 18px;gap:10px}" +
-    ".ctx .t{flex:1;min-width:0;font-size:15.5px;color:" + C.sub + ";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+    ".ctx .ci{flex:none;display:flex;color:" + C.sub + ";margin-right:-4px}" +
+    ".ctx .t{flex:1;min-width:0;font-size:15px;font-weight:500;color:" + C.sub + ";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
     ".seg{flex:none;display:flex;align-items:center;background:" + C.tile + ";border-radius:16px;height:42px}" +
     ".seg .ib{width:46px;height:42px;border-radius:16px}" +
     ".seg i{width:1px;height:20px;background:#c4c6cf}" +
@@ -396,7 +397,8 @@
       '<div class="qls"></div></div>' +
       '<div class="card">' +
       '<div class="handle"></div>' +
-      '<div class="ctx"><span class="t">' + esc(a.tchTeachingActivityName || what) + "</span>" +
+      // 作业名左边的小图标照 fluxdo：交作业是「回复」，学校要「保存」（打回、保存过）的是「编辑」
+      '<div class="ctx"><span class="ci">' + ico(vm.isSave ? "pencil" : "reply", 18) + '</span><span class="t">' + esc(a.tchTeachingActivityName || what) + "</span>" +
       '<div class="seg"><button class="ib" data-act="editmenu" aria-label="编辑">' + ico("editmenu", 22) + "</button><i></i>" +
       '<button class="ib" data-act="cursor" aria-label="光标">' + ico("cursor", 22) + "</button></div>" +
       '<button class="send" data-act="send" aria-label="' + (vm.isSave ? "保存" : "提交") + '"></button></div>' +
@@ -440,6 +442,8 @@
         press(b); // 点按钮不震（fluxdo 也不震，只有长按、光标、选择这些才震）
         longStart(e, b);
       }
+      var title = e.target.closest(".ctx .t,.ctx .ci");
+      if (title) longStart(e, title);
       if (knob) swipeStart(e, b);
       else cardDragStart(e);
     });
@@ -675,7 +679,8 @@
     longFired = false;
     var tile = b.classList.contains("tile") && !customizing && !searching;
     var q = b.parentNode === ui.qs;
-    if (!tile && !q) return;
+    var name = b.closest(".ctx") ? ui.card.querySelector(".ctx .t") : null;
+    if (!tile && !q && !name) return;
     lp = { id: e.pointerId, x: e.clientX, y: e.clientY, b: b, t: setTimeout(function () {
       if (!lp) return;
       longFired = true;
@@ -684,6 +689,8 @@
       if (tile) {
         customizing = true;
         drawPanel();
+      } else if (name) {
+        showHint(name, name.textContent, 2000);
       } else {
         var t = BY[b.getAttribute("data-tool")];
         if (t) showHint(b, t.lb, 1500);
