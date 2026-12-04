@@ -103,12 +103,14 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     var dot = $("dot"), phase = $("phase"), res = $("result");
     var busy = st.phase || checking || Date.now() - clickedAt < 800;
     var failed = st.channels.some(function (c) { return c.error; });
+    var net = st.net && st.net.count ? st.net : null;  // 连不上 GitHub：网络问题，会自己再试
     var text;
     if (st.phase === "building") text = "正在打包" + esc(st.building) + " · 已 " + span(nowS() - st.phase_since);
     else if (st.phase === "checking" || checking) text = "正在看 GitHub 有没有新提交";
     else if (st.error) text = "上次检查出错了";
+    else if (net) text = "连不上 GitHub · 已连续 " + net.count + " 次 · " + (st.next_check > nowS() ? span(st.next_check - nowS()) + "后再试" : "马上再试");
     else text = "空闲 · " + (st.last_check_ts ? ago(st.last_check_ts) + "检查过 · " : "") + (st.next_check > nowS() ? span(st.next_check - nowS()) + "后再看" : "马上就看");
-    dot.className = busy ? "spin" : "dot " + (st.error ? "bad" : failed ? "warn" : "ok");
+    dot.className = busy ? "spin" : "dot " + (st.error ? "bad" : net || failed ? "warn" : "ok");
     phase.innerHTML = text;
     if (st.error) {
       res.className = "result bad";
@@ -116,6 +118,10 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     } else if (busy) {
       res.className = "result";
       res.textContent = "";
+    } else if (net) {
+      res.className = "result warn";
+      res.textContent = (Date.now() - doneAt < 15000 ? "检查完了，还是连不上。" : "") +
+        (st.last_ok_ts ? "上次连上：" + ago(st.last_ok_ts) + "。下面是上次成功时的状态。" : "还没连上过 GitHub。");
     } else {
       var fresh = Date.now() - doneAt < 15000;
       res.className = "result" + (failed ? " warn" : fresh ? " done" : "");

@@ -9,6 +9,7 @@ dev/
     test-about.mjs   patch/core/about.js：检查更新、版本号比较、增量更新、补丁开关、出错、清旧安装包
     test-apply.py    patch/apply.py：拿 build/decoded 打补丁，检查每个插入点、语法、重复执行
     test-delta.py    增量补丁：server/zdelta.py 生成/还原、ZhgcDelta.java 还原、patch/core/smali/ 是不是最新
+    test-server.py   更新服务器连 GitHub：重试、连不上显示成橙色、多久再试、地址写错才算出错
   schedule/          课表
     mock.html        假的正方「学生课表查询」页 + kb-*.json 假数据
     preview.html     手机大小的预览 + 场景按钮

@@ -41,6 +41,10 @@ PORT = int(os.environ.get("PORT", "8090"))
 KS_PASS = os.environ.get("KS_PASS", "")
 KS_ALIAS = os.environ.get("KS_ALIAS", "schedulepatch")
 KEEP = max(1, int(os.environ.get("KEEP", "3")))
+# 连 GitHub：每次最多试 GIT_TRIES 次；ls-remote / fetch 各自的超时（秒）
+GIT_TRIES = max(1, int(os.environ.get("GIT_TRIES", "3")))
+LS_TIMEOUT = int(os.environ.get("GIT_LS_TIMEOUT", "40"))
+FETCH_TIMEOUT = int(os.environ.get("GIT_FETCH_TIMEOUT", "180"))
 BASE_API = os.environ.get("BASE_API", "https://i.cqpue.edu.cn/business-center-front/cConfigInfo/getLatestVersion")
 BUILD_TOOLS = os.environ.get("BUILD_TOOLS", "/usr/bin")
 
@@ -63,8 +67,10 @@ lock = threading.Lock()
 wake = threading.Event()
 STARTED = time.time()
 # phase：""（空闲）/ "checking"（在看 GitHub）/ "building"（在打包 building 这个版本）
+# net：连不上 GitHub 的情况 {count: 连续几次, since: 从什么时候开始}；last_ok_ts：上次连上 GitHub 的时间
 state = {"channels": {}, "last_check": "", "last_check_ts": 0, "next_check": 0, "last_result": "", "error": "",
-         "phase": "", "phase_since": 0, "building": "", "base_version": "", "school_version": ""}
+         "phase": "", "phase_since": 0, "building": "", "base_version": "", "school_version": "",
+         "net": {}, "last_ok_ts": 0}
 results = []  # 这一轮检查做了什么，检查完写进 state["last_result"]
 
 
@@ -132,6 +138,37 @@ def run(cmd, cwd=None, env=None, timeout=600):
     return p.stdout
 
 
+class NetError(RuntimeError):
+    """连不上 GitHub（网络问题，不是配置错了）：页面上显示成橙色，过一会儿自己再试。"""
+
+
+# git 报这些就是网络问题
+NET_WORDS = ("timed out", "Could not resolve", "Failed to connect", "Couldn't connect", "Connection reset",
+             "Connection refused", "Connection timed out", "Operation timed out", "unable to access", "SSL",
+             "TLS", "gnutls", "early EOF", "RPC failed", "Recv failure", "Empty reply", "Network is unreachable",
+             "transfer closed", "unexpected disconnect", "HTTP2 framing")
+# 卡住不动（30 秒内平均每秒不到 1 KB）就断开重试；不要弹出要密码的提示，没有就直接失败
+GIT_ENV = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_HTTP_LOW_SPEED_LIMIT="1000", GIT_HTTP_LOW_SPEED_TIME="30")
+
+
+def git_net(cmd, timeout, cwd=None):
+    """要连 GitHub 的 git 命令：网络问题最多试 GIT_TRIES 次，都不行抛 NetError；别的错误（比如地址写错）直接抛。"""
+    why = ""
+    for i in range(GIT_TRIES):
+        if i:
+            time.sleep(3 * i)
+        try:
+            return run(cmd, cwd=cwd, env=GIT_ENV, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            why = f"等了 {timeout} 秒没反应"
+        except RuntimeError as e:
+            if not any(w.lower() in str(e).lower() for w in NET_WORDS):
+                raise
+            why = str(e).split("失败：", 1)[-1][-200:]
+        log(f"连 GitHub 第 {i + 1} 次没成功：{why}")
+    raise NetError(why)
+
+
 def fetch_json(url):
     req = urllib.request.Request(url, headers={"User-Agent": "zhgc-update"})
     with urllib.request.urlopen(req, timeout=30) as r:
@@ -168,7 +205,9 @@ def ensure_base():
 
 
 def remote_heads():
-    out = run(["git", "ls-remote", "--heads", REPO_URL], timeout=90)
+    out = git_net(["git", "ls-remote", "--heads", REPO_URL], LS_TIMEOUT)
+    state["net"] = {}
+    state["last_ok_ts"] = time.time()
     heads = {}
     for line in out.splitlines():
         sha, _, ref = line.partition("\t")
@@ -213,7 +252,7 @@ def checkout(branch):
         run(["git", "init", "-q", REPO])
         run(["git", "-C", REPO, "remote", "add", "origin", REPO_URL])
     run(["git", "-C", REPO, "remote", "set-url", "origin", REPO_URL])
-    run(["git", "-C", REPO, "fetch", "-q", "--depth", "1", "origin", f"refs/heads/{branch}"], timeout=300)
+    git_net(["git", "-C", REPO, "fetch", "-q", "--depth", "1", "origin", f"refs/heads/{branch}"], FETCH_TIMEOUT)
     run(["git", "-C", REPO, "checkout", "-q", "-f", "--detach", "FETCH_HEAD"])
     # 删掉没被跟踪的文件，但留着 build/（解包缓存，省时间）这类被忽略的
     run(["git", "-C", REPO, "clean", "-q", "-f", "-d"])
@@ -414,22 +453,36 @@ def check_once():
         build(ch, branch, sha, fp)
 
 
+def check_round():
+    """检查一轮；返回过多久再检查（秒）。连不上 GitHub 时 1 分钟、2 分钟……之后再试，最多 POLL。"""
+    results.clear()
+    set_phase("checking")
+    state["error"] = ""
+    delay = POLL
+    try:
+        check_once()
+    except NetError as e:
+        net = state.get("net") or {}
+        n = net.get("count", 0) + 1
+        state["net"] = {"count": n, "since": net.get("since") or time.time()}
+        delay = min(POLL, 60 * n)
+        log(f"连不上 GitHub（连续第 {n} 次），{delay} 秒后再试：{e}")
+    except Exception as e:
+        state["error"] = str(e)[-800:]
+        log(f"✗ {e}")
+    t = time.time()
+    done = results + (["后面连不上 GitHub"] if results and state.get("net") else [])
+    state.update(last_check=now(), last_check_ts=t, next_check=t + delay,
+                 last_result="出错了" if state["error"] else ("，".join(done) or ("连不上 GitHub" if state.get("net") else "没有新提交")))
+    set_phase("")
+    save_state()
+    return delay
+
+
 def loop():
     while True:
-        results.clear()
-        set_phase("checking")
-        state["error"] = ""
-        try:
-            check_once()
-        except Exception as e:
-            state["error"] = str(e)[-800:]
-            log(f"✗ {e}")
-        t = time.time()
-        state.update(last_check=now(), last_check_ts=t, next_check=t + POLL,
-                     last_result="出错了" if state["error"] else ("，".join(results) or "没有新提交"))
-        set_phase("")
-        save_state()
-        wake.wait(POLL)
+        delay = check_round()
+        wake.wait(delay)
         if wake.is_set():
             # 点了「马上检查」：打包失败过的，打包用的东西没变也重试一次
             for c in state["channels"].values():
@@ -488,7 +541,8 @@ def status_view():
         "now": time.time(), "started": STARTED, "phase": state.get("phase", ""), "phase_since": state.get("phase_since", 0),
         "building": state.get("building", ""), "last_check_ts": state.get("last_check_ts", 0),
         "next_check": state.get("next_check", 0), "last_result": state.get("last_result", ""),
-        "error": state.get("error", ""), "poll": POLL, "repo": safe_repo(), "base_version": state.get("base_version", ""),
+        "error": state.get("error", ""), "net": state.get("net") or {}, "last_ok_ts": state.get("last_ok_ts", 0),
+        "poll": POLL, "repo": safe_repo(), "base_version": state.get("base_version", ""),
         "school_version": state.get("school_version", ""), "disk_free": free, "channels": chans,
     }
 
