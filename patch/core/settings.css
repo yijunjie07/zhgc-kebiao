@@ -1,0 +1,9 @@
+/* 补丁设置页（packagesMy/my/zhgcSettings/zhgcSettings）的样式：apply.py 复制成这个页面的 .css，打开页面时 App 自己加载。
+   样子照着「关于」页（aboutApp.css）：白色圆角卡片，一行 3.5rem，行之间一条细线。
+   文字靠左、宽度一样（按最长的「接收测试版：」6 个字），开关排成一列。以后加更长的名字要把宽度跟着改。 */
+.zhgc-page { min-height: 100vh; box-sizing: border-box; padding: .75rem; background: #F5F6F8; }
+.zhgc-card { background: #fff; border-radius: .5rem; }
+.zhgc-row { display: flex; align-items: center; justify-content: flex-start; height: 3.5rem; margin: 0 .75rem; }
+.zhgc-row + .zhgc-row { border-top: .0625rem solid #F2F5F5; }
+.zhgc-label { flex: none; width: 6.25em; white-space: nowrap; font-weight: 500; font-size: 1rem; color: #333; line-height: 1; }
+.zhgc-switch { transform: scale(.7); transform-origin: left center; margin-left: 4px; }

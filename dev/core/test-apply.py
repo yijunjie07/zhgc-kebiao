@@ -64,6 +64,7 @@ try:
     files = [rel(os.path.join(www, "app-service.js")), rel(os.path.join(www, "packagesWebpage", "webPage", "webPage.js")),
              rel(client), ap.PAGES_ASSET]
     orig_service = read(os.path.join(www, "app-service.js"))
+    orig_cfg = read(os.path.join(www, "app-config-service.js"))
     feats = ap.load_features()
 
     # ---- 没设置 UPDATE_URL ----
@@ -111,8 +112,13 @@ try:
     check("设了地址：apply.py 跑通", ok, out[-400:])
     check("设了地址：about.js 插在 app-service.js 最前面，语法正确",
           st.startswith(ap.ABOUT_MARKERS[0][0]) and read(os.path.join(ap.CORE, "about.js")).rstrip() in st and node_ok(svc))
-    check("设了地址：关于页的三处都接上了（检查更新、版本号、补丁开关）",
-          all(st.count(x) == 1 for x in (ap.ABOUT_CLICK_NEW, ap.ABOUT_MOUNT_NEW, ap.ABOUT_ROW_NEW)))
+    check("设了地址：关于页接上了（检查更新、版本号、「补丁设置 ›」那一行、注册设置页）",
+          all(st.count(x) == 1 for x in (ap.ABOUT_CLICK_NEW, ap.ABOUT_MOUNT_NEW, ap.ABOUT_ROW_NEW, ap.DEFINE_NEW)))
+    cfgp = os.path.join(www, "app-config-service.js")
+    ct2 = read(cfgp)
+    check("设了地址：路由表里加了设置页一次，语法正确", ct2.count(ap.ROUTE_NEW) == 1 and node_ok(cfgp))
+    css = os.path.join(www, *ap.SETTINGS_PATH.split("/")) + ".css"
+    check("设了地址：设置页的样式文件在", os.path.isfile(css) and read(css) == read(os.path.join(ap.CORE, "settings.css")))
     info = json.loads(read(os.path.join(www, "zhgc-patch.json")))
     check("设了地址：zhgc-patch.json 写对了", info == {"url": env["UPDATE_URL"], "build": 20261204120000, "semver": "1.2.3", "pre": False, "ver": "v1.2.3"}, info)
     svc1 = st
@@ -120,7 +126,8 @@ try:
     check("设了地址：只是打包编号变了，app-service.js 不变（增量补丁才小）",
           ok and read(svc) == svc1 and json.loads(read(os.path.join(www, "zhgc-patch.json")))["build"] == 20261205120000)
     ok, out = run_apply(root)
-    check("再不设地址打一遍：app-service.js 变回原版", ok and read(svc) == orig_service)
+    check("再不设地址打一遍：app-service.js、路由表变回原版，设置页的样式去掉",
+          ok and read(svc) == orig_service and read(cfgp) == orig_cfg and not os.path.exists(css))
 finally:
     shutil.rmtree(tmp)
 

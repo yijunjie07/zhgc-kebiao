@@ -10,7 +10,8 @@
                   注入器 ZhgcInjector、补丁开关 ZhgcSwitch、增量更新 ZhgcDelta；
                   在 MyWebViewClient.onPageFinished 里调用 ZhgcInjector.inject
     关于页         只在设置了 UPDATE_URL 时：app-service.js 最前面插 patch/core/about.js，「我的 → 关于」页
-                  接上补丁版本、检查更新、「补丁功能」开关；这次打包的地址、版本号、打包编号写在 www/zhgc-patch.json
+                  接上补丁版本、检查更新、「补丁设置 ›」；注册补丁设置页（app-config-service.js 的路由、
+                  __definePage、patch/core/settings.css）；这次打包的地址、版本号、打包编号写在 www/zhgc-patch.json
                   （PATCH_SEMVER / PATCH_PRE / PATCH_BUILD / PATCH_VER，build.sh 会设置）
 
   功能 patch/features/<功能>/：每个目录一个 feature.json
@@ -53,14 +54,21 @@ ABOUT_CLICK = 'showModal:()=>{n.value.open("about")}'
 ABOUT_CLICK_NEW = 'showModal:()=>{typeof __YHKJ_UPD__!=="undefined"?__YHKJ_UPD__.click(o):n.value.open("about")}'
 ABOUT_MOUNT = 'o.versionName=e.appWgtVersion,'
 ABOUT_MOUNT_NEW = 'o.versionName=e.appWgtVersion,typeof __YHKJ_UPD__!=="undefined"&&__YHKJ_UPD__.mount(o),'
-# 「检查更新」那一行后面加一行「补丁功能：[开关]」，靠左排在一起（switch 的写法照抄 App 自己别的页面）
+# 「检查更新」那一行后面加一行「补丁设置 ›」（样子照抄「检查更新」那一行），点了进我们的设置页
+SETTINGS_PATH = "packagesMy/my/zhgcSettings/zhgcSettings"
 ABOUT_ROW = '"检查更新"),e.createElementVNode("view",{class:"iconfont icon-liebiaoyoujiantou-16",style:{color:"#D8D8D8"}})])'
-ABOUT_ROW_NEW = (ABOUT_ROW + ',e.createElementVNode("view",{class:"flex flex-vc aboutApp-custom-box"'
-                 '+("YES"===o.NOT_IMPLEMENTS_ABILITY_ENABLE_STATUS?" aboutApp-custom-box-border":"")},'
-                 '[e.createElementVNode("view",{class:"aboutApp-custom-box-font"},"补丁功能："),'
-                 'e.createElementVNode("switch",{checked:o.zhgcOn!==!1,'
-                 'style:{transform:"scale(0.7)","transform-origin":"left center","margin-left":"4px"},'
-                 'onChange:x=>{typeof __YHKJ_UPD__!=="undefined"&&__YHKJ_UPD__.toggle(o,x.detail.value)}},null,40,["checked","onChange"])])')
+ABOUT_ROW_NEW = (ABOUT_ROW + ',e.createElementVNode("view",{class:"flex flex-sb aboutApp-custom-box pointer"'
+                 '+("YES"===o.NOT_IMPLEMENTS_ABILITY_ENABLE_STATUS?" aboutApp-custom-box-border":""),'
+                 'onClick:()=>{uni.navigateTo({url:"/' + SETTINGS_PATH + '"})}},'
+                 '[e.createElementVNode("view",{class:"aboutApp-custom-box-font"},"补丁设置"),'
+                 'e.createElementVNode("view",{class:"iconfont icon-liebiaoyoujiantou-16",style:{color:"#D8D8D8"}})])')
+# 设置页：app-service.js 里紧跟着关于页注册（__definePage），app-config-service.js 的路由表里紧跟着关于页加一条
+DEFINE_ANCHOR = '__definePage("packagesMy/my/aboutApp/aboutApp",H6)'
+DEFINE_NEW = (DEFINE_ANCHOR + ',typeof __YHKJ_UPD__!=="undefined"&&__definePage("' + SETTINGS_PATH
+              + '",__YHKJ_UPD__.settingsPage())')
+ROUTE_ANCHOR = '{"path":"packagesMy/my/aboutApp/aboutApp","meta":{"navigationBar":{"titleText":"关于App","type":"default"},"isNVue":false}}'
+ROUTE_NEW = (ROUTE_ANCHOR + ',{"path":"' + SETTINGS_PATH
+             + '","meta":{"navigationBar":{"titleText":"补丁设置","type":"default"},"isNVue":false}}')
 ABOUT_MARKERS = [("/*ZHGC-ABOUT-START*/", "/*ZHGC-ABOUT-END*/\n"),
                  ("/*YHKJ-UPD-START*/", "/*YHKJ-UPD-END*/\n")]
 
@@ -194,18 +202,27 @@ def patch_webpage(root, feats):
 
 
 def patch_about(root):
-    """「我的 → 关于」页：补丁版本、检查更新、补丁开关（只在设置了 UPDATE_URL 时）。"""
+    """「我的 → 关于」页：补丁版本、检查更新、「补丁设置 ›」和设置页（只在设置了 UPDATE_URL 时）。"""
     path = one(os.path.join(root, "assets", "apps", "*", "www", "app-service.js"), "app-service.js")
+    www = os.path.dirname(path)
+    cfg_path = os.path.join(www, "app-config-service.js")
     text = strip_blocks(read(path), ABOUT_MARKERS)
-    text = text.replace(ABOUT_CLICK_NEW, ABOUT_CLICK).replace(ABOUT_MOUNT_NEW, ABOUT_MOUNT).replace(ABOUT_ROW_NEW, ABOUT_ROW)
-    info_json = os.path.join(os.path.dirname(path), "zhgc-patch.json")
-    if os.path.exists(info_json):
-        os.remove(info_json)
+    text = (text.replace(ABOUT_CLICK_NEW, ABOUT_CLICK).replace(ABOUT_MOUNT_NEW, ABOUT_MOUNT)
+            .replace(ABOUT_ROW_NEW, ABOUT_ROW).replace(DEFINE_NEW, DEFINE_ANCHOR))
+    cfg = read(cfg_path).replace(ROUTE_NEW, ROUTE_ANCHOR)
+    info_json = os.path.join(www, "zhgc-patch.json")
+    settings_css = os.path.join(www, *SETTINGS_PATH.split("/")) + ".css"
+    for f in (info_json, settings_css):
+        if os.path.exists(f):
+            os.remove(f)
+    if os.path.isdir(os.path.dirname(settings_css)) and not os.listdir(os.path.dirname(settings_css)):
+        os.rmdir(os.path.dirname(settings_css))
 
     url = os.environ.get("UPDATE_URL", "").strip()
     if not url:
         write(path, text)
-        print("  - 没设置 UPDATE_URL，不加关于页的补丁版本、检查更新、补丁开关（见 local.conf.example）")
+        write(cfg_path, cfg)
+        print("  - 没设置 UPDATE_URL，不加关于页的补丁版本、检查更新、补丁设置（见 local.conf.example）")
         return
     if not url.endswith("/"):
         url += "/"
@@ -219,16 +236,23 @@ def patch_about(root):
         fail(f"PATCH_SEMVER 不对：{semver!r}（版本号，build.sh 从 VERSION 读）")
     pre = os.environ.get("PATCH_PRE", "").strip() == "1"
     ver = os.environ.get("PATCH_VER", "").strip() or "v" + semver
-    for anchor in (ABOUT_CLICK, ABOUT_MOUNT, ABOUT_ROW):
+    for anchor in (ABOUT_CLICK, ABOUT_MOUNT, ABOUT_ROW, DEFINE_ANCHOR):
         if text.count(anchor) != 1:
             fail(f"app-service.js 里「关于」页的 {anchor} 出现 {text.count(anchor)} 次（应该 1 次）")
+    if cfg.count(ROUTE_ANCHOR) != 1:
+        fail(f"app-config-service.js 里关于页的路由出现 {cfg.count(ROUTE_ANCHOR)} 次（应该 1 次）")
 
     write(info_json, json.dumps({"url": url, "build": int(build), "semver": semver, "pre": pre, "ver": ver},
                                 ensure_ascii=False) + "\n")
-    text = text.replace(ABOUT_CLICK, ABOUT_CLICK_NEW).replace(ABOUT_MOUNT, ABOUT_MOUNT_NEW).replace(ABOUT_ROW, ABOUT_ROW_NEW)
+    text = (text.replace(ABOUT_CLICK, ABOUT_CLICK_NEW).replace(ABOUT_MOUNT, ABOUT_MOUNT_NEW)
+            .replace(ABOUT_ROW, ABOUT_ROW_NEW).replace(DEFINE_ANCHOR, DEFINE_NEW))
     start, end = ABOUT_MARKERS[0]
     write(path, start + read(os.path.join(CORE, "about.js")).rstrip() + "\n" + end + text)
-    print(f"  ✓ {os.path.relpath(path, root)}（关于页：补丁 {ver}，检查更新 {url}，补丁开关）")
+    write(cfg_path, cfg.replace(ROUTE_ANCHOR, ROUTE_NEW))
+    os.makedirs(os.path.dirname(settings_css), exist_ok=True)
+    shutil.copyfile(os.path.join(CORE, "settings.css"), settings_css)
+    print(f"  ✓ {os.path.relpath(path, root)}（关于页：补丁 {ver}，检查更新 {url}，补丁设置）")
+    print(f"  ✓ 补丁设置页 {SETTINGS_PATH}（路由、页面、样式）")
 
 
 def main():

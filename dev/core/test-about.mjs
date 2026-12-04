@@ -13,8 +13,8 @@ const SRC = fs.readFileSync(path.join(ROOT, "patch/core/about.js"), "utf8");
 // mine: 手机上装的包 {semver, pre}；server: latest.json / test/latest.json 的返回（函数可以按地址分开）
 // dl: 下载结果 {status, size, hold: 不回调（还在下载）}，写成函数可以按地址分开；install: "ok" | "fail"
 // delta: 增量更新用的 Java 类 {sha: 已装 APK 的指纹, statuses: 还原时 status() 依次返回的值, missing: 拿不到这个类}
-// sw: 补丁开关 {on: 现在开没开, failSet: 存不上}
-function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files = [], delta = null, sw = null }) {
+// sw: 补丁开关 {on: 现在开没开, failSet: 存不上}；beta: 设置里「接收测试版」开没开（下面大部分情况都开着）
+function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files = [], delta = null, sw = null, beta = true }) {
   const semver = mine.semver || "1.0.0";
   // 跟 patch/apply.py 写的 www/zhgc-patch.json 一样（mine.noInfo：读不到这个文件）
   const infoJson = JSON.stringify({ url: BASE, build: BUILD, semver, pre: !!mine.pre, ver: "v" + semver + (mine.pre ? " 测试版" : "") });
@@ -33,10 +33,15 @@ function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files 
     applyAsync(oldApk, patch, out) { log.applied.push([oldApk, patch, out]); return true; },
     status() { return statuses.length > 1 ? statuses.shift() : statuses[0]; },
   };
+  const storage = { zhgc_patch_beta: beta };
   const ctx = {
     Date, Math, String, Number, JSON, RegExp,
     setTimeout: (fn) => fn(),
+    // 假的 Vue：设置页的组件用它画
+    Vue: { reactive: (o) => o, createElementVNode: (tag, props, children) => ({ tag, props: props || {}, children }) },
     uni: {
+      getStorageSync: (k) => storage[k],
+      setStorageSync: (k, v) => { storage[k] = v; },
       request(o) {
         log.requests.push(o.url);
         const r = typeof server === "function" ? server(o.url) : server;
@@ -101,7 +106,23 @@ function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files 
     Object.defineProperty(o, "versionName", { get: () => o._v, set: (v) => { o._v = v; log.shown.push(v); } });
     return o;
   };
-  return { upd, log, page };
+  return { upd, log, page, storage };
+}
+
+// 把设置页画出来：返回 { 文字: switch 节点 }，以及重新画的函数
+function renderSettings(upd) {
+  const comp = upd.settingsPage();
+  const render = comp.setup();
+  const draw = () => {
+    const rows = {};
+    (function walk(n) {
+      if (!n || typeof n !== "object") return;
+      if (n.props && n.props.class === "zhgc-row") rows[n.children[0].children] = n.children[1];
+      (Array.isArray(n.children) ? n.children : []).forEach(walk);
+    })(render());
+    return rows;
+  };
+  return draw;
 }
 
 // 服务器上的版本信息
@@ -295,41 +316,48 @@ const sizes = (u) => ({ status: 200, size: u.endsWith(".zdelta") ? (u.includes("
   check("读不到 zhgc-patch.json：版本行写出来，不去检查更新", o.versionName === "7.09.0202 · 读不到补丁版本" && log.requests.length === 0, { v: o.versionName, r: log.requests });
 }
 
-// ---- 补丁开关 ----
+// ---- 补丁设置页 ----
 {
   const { upd, page } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND) });
-  const o = page();
-  upd.mount(o);
-  check("开关：旧的包没有开关类 → 当成开着", o.zhgcOn === true, o.zhgcOn);
+  const rows = renderSettings(upd)();
+  check("设置页：两行「补丁功能：」「接收测试版：」，都是开关", JSON.stringify(Object.keys(rows)) === JSON.stringify(["补丁功能：", "接收测试版："]) && Object.values(rows).every((n) => n.tag === "switch"), Object.keys(rows));
+  check("设置页：旧的包没有开关类 → 补丁功能当成开着", rows["补丁功能："].props.checked === true);
+  void page;
 }
 {
-  const { upd, page } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), sw: { on: false } });
-  const o = page();
-  upd.mount(o);
-  check("开关：打开关于页时读出现在的状态（关着）", o.zhgcOn === false, o.zhgcOn);
+  const { upd, log } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), sw: { on: false }, beta: false });
+  const draw = renderSettings(upd);
+  let rows = draw();
+  check("设置页：读出现在的状态（补丁关着、测试版关着）", rows["补丁功能："].props.checked === false && rows["接收测试版："].props.checked === false);
+  rows["补丁功能："].props.onChange({ detail: { value: true } });
+  rows = draw();
+  check("设置页：打开补丁功能 → 存下来、开关变成开", JSON.stringify(log.sets) === "[true]" && rows["补丁功能："].props.checked === true, log.sets);
+  rows["补丁功能："].props.onChange({ detail: { value: false } });
+  check("设置页：再关掉", JSON.stringify(log.sets) === "[true,false]" && draw()["补丁功能："].props.checked === false, log.sets);
 }
 {
-  const { upd, log, page } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), sw: { on: true } });
-  const o = page();
-  upd.mount(o);
-  upd.toggle(o, false);
-  check("开关：关掉 → 存下来，版本行不写提示", JSON.stringify(log.sets) === "[false]" && o.zhgcOn === false && o.versionName === ME, { s: log.sets, on: o.zhgcOn, v: o.versionName });
-  upd.toggle(o, true);
-  check("开关：再打开，版本行也不写提示", JSON.stringify(log.sets) === "[false,true]" && o.zhgcOn === true && o.versionName === ME, { s: log.sets, v: o.versionName });
+  const { upd } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), sw: { on: true, failSet: true } });
+  const draw = renderSettings(upd);
+  draw()["补丁功能："].props.onChange({ detail: { value: false } });
+  check("设置页：没存上 → 开关拨回去", draw()["补丁功能："].props.checked === true);
 }
 {
-  const { upd, page } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), sw: { on: true, failSet: true } });
+  const { upd, log, page, storage } = setup({ server: both(rel("1.0.0", BUILD), pre("1.1.0", BUILD + 9)), beta: false });
   const o = page();
   upd.mount(o);
-  upd.toggle(o, false);
-  check("开关：没存上 → 拨回去，版本行不写提示", o.zhgcOn === true && o.versionName === ME, { on: o.zhgcOn, v: o.versionName });
+  check("接收测试版关着：只问正式版，不提示测试版", log.requests.length === 1 && log.requests[0].includes("/latest.json") && o.versionName === ME, { r: log.requests, v: o.versionName });
+  const draw = renderSettings(upd);
+  draw()["接收测试版："].props.onChange({ detail: { value: true } });
+  check("设置页：打开接收测试版 → 存下来", storage.zhgc_patch_beta === true && draw()["接收测试版："].props.checked === true, storage);
+  upd.click(o);
+  check("打开以后：检查更新也问测试版，装上测试版", log.requests.some((u) => u.includes("/test/latest.json")) && log.downloads[0] && log.downloads[0].url.includes("/test/"), log.requests);
 }
 {
   const { upd, log, page } = setup({ server: both(rel("1.2.0", BUILD + 1), NOTFOUND), sw: { on: false } });
   const o = page();
   upd.mount(o);
   upd.click(o);
-  check("开关关着：照样能检查更新、下载安装", log.downloads.length === 1 && log.installs.length === 1, log.downloads);
+  check("补丁功能关着：照样能检查更新、下载安装", log.downloads.length === 1 && log.installs.length === 1, log.downloads);
 }
 
 console.log(failed ? `\n${failed} 项失败` : "\n全部通过");
