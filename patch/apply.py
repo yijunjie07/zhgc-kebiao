@@ -8,7 +8,9 @@
   2. smali*/.../SchedulePatch.smali     注入器；并在 MyWebViewClient.onPageFinished 里调用它
   3. packagesWebpage/webPage/webPage.js 网页标题事件后面插 patch/webpage_week.js（向校历要本周）
   4. app-service.js                     一键更新（只在设置了环境变量 UPDATE_URL 时）：
-                                        最前面插 patch/app_update.js，「关于」页的版本行和「检查更新」接上它
+                                        最前面插 patch/app_update.js，「关于」页的版本行和「检查更新」接上它；
+                                        这次打包的地址、版本号、打包编号写在 www/zhgc-patch.json（app-service.js 不用每次都变）；
+                                        再把 patch/smali/ 里增量更新用的 Java 类（ZhgcDelta）放进 smali
                                         （PATCH_SEMVER / PATCH_PRE / PATCH_BUILD / PATCH_VER：版本号、是不是测试版、
                                          打包编号、显示用的版本，build.sh 会设置）
 
@@ -115,6 +117,9 @@ def patch_app_update(root):
     text = text.replace(ABOUT_CLICK_NEW, ABOUT_CLICK).replace(ABOUT_MOUNT_NEW, ABOUT_MOUNT)
 
     url = os.environ.get("UPDATE_URL", "").strip()
+    info_json = os.path.join(os.path.dirname(path), "zhgc-patch.json")
+    if os.path.exists(info_json):
+        os.remove(info_json)
     if not url:
         write(path, text)
         print("  - 没设置 UPDATE_URL，不加一键更新（见 local.conf.example）")
@@ -136,14 +141,33 @@ def patch_app_update(root):
             fail(f"app-service.js 里「关于」页的 {anchor} 出现 {text.count(anchor)} 次（应该 1 次）")
 
     src = read(os.path.join(HERE, "app_update.js"))
-    for key, val in (("@@UPDATE_URL@@", url), ("@@PATCH_BUILD@@", build), ("@@PATCH_SEMVER@@", semver),
-                     ("@@PATCH_PRE@@", pre), ("@@PATCH_VER@@", ver)):
-        if src.count(key) != 1:
-            fail(f"app_update.js 里的 {key} 出现 {src.count(key)} 次（应该 1 次）")
-        src = src.replace(key, json.dumps(val, ensure_ascii=False)[1:-1])
+    write(os.path.join(os.path.dirname(path), "zhgc-patch.json"),
+          json.dumps({"url": url, "build": int(build), "semver": semver, "pre": pre == "1", "ver": ver},
+                     ensure_ascii=False) + "\n")
     text = text.replace(ABOUT_CLICK, ABOUT_CLICK_NEW).replace(ABOUT_MOUNT, ABOUT_MOUNT_NEW)
     write(path, UPD_START + src.rstrip() + "\n" + UPD_END + text)
     print("  ✓ " + os.path.relpath(path, root) + f"（一键更新：{url}，补丁 {ver}）")
+    copy_delta_smali(root)
+
+
+def copy_delta_smali(root):
+    """增量更新：手机上还原 APK 的 Java 类（patch/smali/，由 dev/make-delta-smali.sh 从 patch/delta/ 生成），
+    放进注入器所在的那个 smali 目录（classes3，离 dex 上限还远）。"""
+    hits = glob.glob(os.path.join(root, "smali*", "uts", "sdk", "modules", "appWebview", "MyWebViewClient.smali"))
+    smali_root = os.path.join(root, os.path.relpath(hits[0], root).split(os.sep)[0])
+    src = os.path.join(HERE, "smali")
+    n = 0
+    for dirpath, _, files in os.walk(src):
+        for f in files:
+            if f.endswith(".smali"):
+                rel = os.path.relpath(os.path.join(dirpath, f), src)
+                dst = os.path.join(smali_root, rel)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copyfile(os.path.join(dirpath, f), dst)
+                n += 1
+    if n == 0:
+        fail("patch/smali/ 里没有 smali（先运行 dev/make-delta-smali.sh）")
+    print(f"  ✓ {os.path.basename(smali_root)}/com/zhgc/kebiao/（增量更新，{n} 个类）")
 
 
 def main():

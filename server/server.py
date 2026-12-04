@@ -7,6 +7,7 @@
 2. 提供 HTTP（只在 PUBLIC_URL 的路径下面）：
      latest.json / test/latest.json      App「我的 → 关于 → 检查更新」读这两个，装编号大的那个
      zhgc-kebiao-<编号>.apk               安装包
+     patches/<旧版指纹前16位>-<编号>.zdelta 增量补丁：从旧版到这个版本（server/zdelta.py 生成，手机上 ZhgcDelta 还原）
      （首页）                             状态、安装包下载链接（第一次装用手机浏览器打开）
      check（POST）                        马上去看一次 GitHub
 
@@ -27,6 +28,8 @@ import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
+
+import zdelta
 
 DATA = os.environ.get("DATA_DIR", "/data")
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").strip()
@@ -53,6 +56,8 @@ CHANNEL_NAME = {"stable": "正式版", "test": "测试版"}
 NOT_IN_APP_DIRS = ("docs/", "dev/", "server/", ".github/")
 NOT_IN_APP_FILES = ("LICENSE", ".gitignore", "local.conf.example")
 APK_RE = re.compile(r"zhgc-kebiao-\d+\.apk")
+PATCH_RE = re.compile(r"[0-9a-f]{16}-\d+\.zdelta")
+MAX_PATCH_SOURCES = 6  # 给最近几个旧安装包各做一个补丁
 
 lock = threading.Lock()
 wake = threading.Event()
@@ -273,23 +278,68 @@ def build(ch, branch, sha, fp):
         save_state()
 
 
+def patch_sources(target):
+    """手机上可能装着的旧版：正式版、测试版目录里留着的安装包，最新的几个。"""
+    files = []
+    for d in (WWW, os.path.join(WWW, "test")):
+        if os.path.isdir(d):
+            files += [os.path.join(d, n) for n in os.listdir(d) if APK_RE.fullmatch(n) and os.path.join(d, n) != target]
+    files.sort(key=lambda f: int(re.search(r"\d+", os.path.basename(f)).group()), reverse=True)
+    return files[:MAX_PATCH_SOURCES]
+
+
+def make_patches(ch, target, info):
+    """给新版做增量补丁：每个旧版一个，生成后自己还原一遍核对；返回 {旧版 SHA-256: {file, size}} 和补丁文件名。"""
+    pdir = os.path.join(www_dir(ch), "patches")
+    os.makedirs(pdir, exist_ok=True)
+    with open(target, "rb") as f:
+        new = f.read()
+    patches, names = {}, set()
+    for src in patch_sources(target):
+        try:
+            with open(src, "rb") as f:
+                old = f.read()
+            key = hashlib.sha256(old).hexdigest()
+            if key in patches or key == info["sha256"]:
+                continue
+            data = zdelta.make(old, new)
+            zdelta.apply(old, data)  # 对不上会抛错，不发布这个补丁
+            if len(data) > len(new) // 2:
+                continue  # 差太多了，不如直接下完整的
+            name = f"{key[:16]}-{info['build']}.zdelta"
+            with open(os.path.join(pdir, name + ".tmp"), "wb") as f:
+                f.write(data)
+            os.replace(os.path.join(pdir, name + ".tmp"), os.path.join(pdir, name))
+            patches[key] = {"file": ("test/" if ch == "test" else "") + "patches/" + name, "size": len(data)}
+            names.add(name)
+        except Exception as e:
+            log(f"做补丁（{os.path.basename(src)}）失败：{e}")
+    return patches, names
+
+
 def publish(ch, info, apk, branch, sha):
     d = www_dir(ch)
     os.makedirs(d, exist_ok=True)
     name = info["apk"]
     shutil.copyfile(apk, os.path.join(d, name + ".tmp"))
     os.replace(os.path.join(d, name + ".tmp"), os.path.join(d, name))
+    patches, patch_names = make_patches(ch, os.path.join(d, name), info)
     try:
         message = run(["git", "-C", REPO, "log", "-1", "--format=%s"]).strip()[:120]
     except Exception:
         message = ""
-    info = dict(info, channel=ch, branch=branch, commit=sha[:7], message=message)
+    info = dict(info, channel=ch, branch=branch, commit=sha[:7], message=message, patches=patches)
     if ch == "test":
         info["apk"] = "test/" + name  # 地址相对 PUBLIC_URL
     tmp = os.path.join(d, "latest.json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(info, f, ensure_ascii=False, indent=2)
     os.replace(tmp, os.path.join(d, "latest.json"))
+    # 指向旧版本的补丁没用了（新的 latest.json 已经不提它们）
+    pdir = os.path.join(d, "patches")
+    for old in os.listdir(pdir):
+        if old not in patch_names:
+            os.remove(os.path.join(pdir, old))
     # 只留最近 KEEP 个安装包
     apks = sorted((n for n in os.listdir(d) if APK_RE.fullmatch(n)), reverse=True)
     for old in apks[KEEP:]:
@@ -419,8 +469,9 @@ def status_view():
         info = published(ch)
         chans.append({
             "id": ch, "name": CHANNEL_NAME[ch], "branch": BRANCHES[ch],
-            "published": {k: info.get(k) for k in ("version", "semver", "prerelease", "build", "commit", "message", "size",
-                                                    "time", "apk")} if info else None,
+            "published": dict({k: info.get(k) for k in ("version", "semver", "prerelease", "build", "commit", "message",
+                                                         "size", "time", "apk")},
+                              patch_sizes=sorted(p["size"] for p in (info.get("patches") or {}).values())) if info else None,
             "note": c.get("note", ""), "error": c.get("error", ""), "built_at": c.get("built_at", ""),
             "log": c.get("log", ""), "warn": "",
         })
@@ -484,7 +535,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, "日志已经清掉了".encode("utf-8"), head=head)
             with open(path, "rb") as f:
                 return self.send(200, f.read(), "text/plain; charset=utf-8", head, {"Cache-Control": "no-store"})
-        m = re.fullmatch(r"(test/)?(latest\.json|zhgc-kebiao-\d+\.apk)", rel)
+        m = re.fullmatch(r"(test/)?(latest\.json|zhgc-kebiao-\d+\.apk|patches/[0-9a-f]{16}-\d+\.zdelta)", rel)
         if not m:
             return self.send(404, b"not found", head=head)
         path = os.path.join(WWW, rel)
@@ -492,7 +543,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, b"not found", head=head)
         is_json = rel.endswith(".json")
         self.send_response(200)
-        self.send_header("Content-Type", "application/json; charset=utf-8" if is_json else "application/vnd.android.package-archive")
+        ctype = "application/json; charset=utf-8" if is_json else (
+            "application/octet-stream" if rel.endswith(".zdelta") else "application/vnd.android.package-archive")
+        self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(os.path.getsize(path)))
         self.send_header("Cache-Control", "no-store" if is_json else "public, max-age=86400")
         self.end_headers()

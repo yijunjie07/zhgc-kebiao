@@ -1,7 +1,8 @@
 // 一键更新：「我的 → 关于」页的版本那一行显示补丁版本；点「检查更新」从自己的服务器拉新 APK，交给系统安装。
 //
-// apply.py 只在打包时设置了 UPDATE_URL 时，才把这个文件插到 App 的 app-service.js 最前面，
-// 并把下面 BASE / BUILD / VER 三个值换成打包时的真实值。
+// apply.py 只在打包时设置了 UPDATE_URL 时，才把这个文件原样插到 App 的 app-service.js 最前面；
+// 每次打包会变的东西（更新地址、版本号、打包编号）另外写在 www/zhgc-patch.json，这里运行时去读。
+// 这样 app-service.js（压缩后快 1 MB）平时不变，增量补丁才小。
 // 服务器（server/ 里的更新容器）上有两个版本：latest.json 是正式版（main 分支），test/latest.json 是测试版
 // （test 分支），装比手机上新的、最新的那个。新旧先比版本号（VERSION），一样的话正式版比测试版新，
 // 再一样比打包时间：测试版改了几次、忘了改版本号，手机都照样能更新。
@@ -9,11 +10,13 @@
 // 不弹窗：检查、下载进度、出错都只写在版本那一行里。最后系统会弹出「要更新此应用吗」，点安装。
 // 安全：安卓只接受同一个签名文件签的 APK 覆盖安装，服务器上的文件被换掉也装不上去。
 var __YHKJ_UPD__ = (function () {
-  var BASE = "@@UPDATE_URL@@";
-  var BUILD = Number("@@PATCH_BUILD@@");
-  var SEMVER = "@@PATCH_SEMVER@@";
-  var PRE = "@@PATCH_PRE@@" === "1";
-  var VER = "@@PATCH_VER@@";
+  var INFO_FILE = "_www/zhgc-patch.json";
+  // 从 zhgc-patch.json 读：更新地址、打包编号、版本号、是不是测试版、显示用的版本
+  var BASE = "";
+  var BUILD = 0;
+  var SEMVER = "";
+  var PRE = false;
+  var VER = "";
   // 下载到 App 自己的目录（App 自带的升级也用这里）
   var DIR = "_doc/update/";
   var st = { vm: null, base: "", text: "", busy: false };
@@ -30,12 +33,56 @@ var __YHKJ_UPD__ = (function () {
     }
     return false;
   }
-  var MINE = key(SEMVER, PRE, BUILD);
+  var MINE = null;
+
+  // 读 zhgc-patch.json（很快）；读不到的话一键更新就不能用
+  var info = 0; // 0 没读，1 在读，2 读好了，3 读不到
+  var infoWait = [];
+  function loadInfo(cb) {
+    if (info >= 2) return cb();
+    infoWait.push(cb);
+    if (info === 1) return;
+    info = 1;
+    function done(d) {
+      if (d && d.url && d.build && d.semver) {
+        BASE = String(d.url);
+        BUILD = Number(d.build);
+        SEMVER = String(d.semver);
+        PRE = !!d.pre;
+        VER = String(d.ver || "v" + d.semver);
+        MINE = key(SEMVER, PRE, BUILD);
+        info = 2;
+      } else {
+        info = 3;
+      }
+      var w = infoWait;
+      infoWait = [];
+      for (var i = 0; i < w.length; i++) w[i]();
+    }
+    try {
+      plus.io.resolveLocalFileSystemURL(INFO_FILE, function (entry) {
+        entry.file(function (file) {
+          var r = new plus.io.FileReader();
+          r.onloadend = function (e) {
+            var d = null;
+            try { d = JSON.parse(e.target.result); } catch (x) {}
+            done(d);
+          };
+          r.onerror = function () { done(null); };
+          r.readAsText(file, "utf-8");
+        }, function () { done(null); });
+      }, function () { done(null); });
+    } catch (e) {
+      done(null);
+    }
+  }
 
   // 关于页的 versionName 会显示成 "版本：V" + versionName
   function show(t) {
     st.text = t || "";
-    if (st.vm) st.vm.versionName = st.base + " · 补丁 " + VER + (st.text ? " · " + st.text : "");
+    if (!st.vm) return;
+    if (info === 3) st.vm.versionName = st.base + " · 读不到补丁版本";
+    else if (info === 2) st.vm.versionName = st.base + " · 补丁 " + VER + (st.text ? " · " + st.text : "");
   }
 
   function fileUrl(name) {
@@ -79,18 +126,65 @@ var __YHKJ_UPD__ = (function () {
     fetchJson("test/latest.json", done);
   }
 
-  // 下载过的安装包删掉（一个 37MB）：要么已经装上了，要么没装（再点检查更新会重新下）
+  // 下载过的安装包、补丁删掉（安装包一个 37MB）：要么已经装上了，要么没装（再点检查更新会重新下）
   function cleanup() {
     if (st.busy) return;
     try {
       plus.io.resolveLocalFileSystemURL(DIR, function (dir) {
         dir.createReader().readEntries(function (list) {
           for (var i = 0; i < list.length; i++) {
-            if (/^zhgc-kebiao-\d+(\(\d+\))?\.apk$/.test(String(list[i].name))) list[i].remove();
+            if (/^zhgc-kebiao-\d+(\(\d+\))?\.apk$|^[0-9a-f]{16}-\d+(\(\d+\))?\.zdelta$/.test(String(list[i].name))) list[i].remove();
           }
         });
       });
     } catch (e) {}
+  }
+
+  // ---- 增量更新 ----
+  // 服务器给每个新版准备了从最近几个旧版到它的补丁（latest.json 的 patches：旧版 APK 的 SHA-256 → 补丁文件）。
+  // 手机算出自己装的 APK 的 SHA-256，有对应的补丁就只下补丁，用 Java 类 com.zhgc.kebiao.ZhgcDelta（patch/delta/）
+  // 在后台用「已装的 APK + 补丁」还原出新版，核对 SHA-256 后安装。哪一步不行都改为下载完整安装包。
+  var Delta = null;
+  function delta() {
+    if (Delta === null) {
+      try { Delta = plus.android.importClass("com.zhgc.kebiao.ZhgcDelta") || false; } catch (e) { Delta = false; }
+    }
+    return Delta || null;
+  }
+  function selfApk() {
+    try { return String(plus.android.invoke(plus.android.runtimeMainActivity(), "getPackageCodePath") || ""); } catch (e) { return ""; }
+  }
+  // 打开关于页就在后台算自己的指纹（不到一秒），点检查更新时一般已经算好
+  function startHash() {
+    var D = delta();
+    var apk = D && selfApk();
+    if (apk) {
+      try { D.hashAsync(apk); } catch (e) {}
+    }
+  }
+  function selfSha() {
+    var D = delta();
+    try { return D ? String(D.selfSha() || "") : ""; } catch (e) { return ""; }
+  }
+  // 指纹还没算好就最多等 5 秒
+  function withSha(cb) {
+    if (!delta() || selfSha() || !selfApk()) return cb();
+    var n = 0;
+    (function wait() {
+      if (selfSha() || ++n > 25) return cb();
+      setTimeout(wait, 200);
+    })();
+  }
+  function patchFor(d) {
+    var sha = selfSha();
+    var p = sha && d.sha256 && d.patches && d.patches[sha];
+    return p && p.file ? p : null;
+  }
+  function sizeText(d) {
+    var p = patchFor(d);
+    var n = Number(p ? p.size : d.size) || 0;
+    if (!n) return "";
+    return "（" + (n >= 1048576 ? (n / 1048576).toFixed(n >= 10485760 ? 0 : 1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB") + "）";
   }
 
   // install=false：只看看有没有新版；install=true：有新版就下载安装
@@ -99,34 +193,70 @@ var __YHKJ_UPD__ = (function () {
     st.busy = true;
     if (install) show("检查中…");
     fetchLatest(function (err, d) {
-      st.busy = false;
-      if (err) return show(install ? err : "");
-      if (!newer(keyOf(d), MINE)) return show(install ? "已是最新" : "");
-      if (!install) return show("有新版 " + (d.version || ""));
-      download(d);
+      if (err) {
+        st.busy = false;
+        return show(install ? err : "");
+      }
+      if (!newer(keyOf(d), MINE)) {
+        st.busy = false;
+        return show(install ? "已是最新" : "");
+      }
+      withSha(function () {
+        if (install) return download(d);
+        st.busy = false;
+        show("有新版 " + (d.version || "") + sizeText(d));
+      });
     });
   }
 
   function download(d) {
+    var p = patchFor(d);
+    if (p) downloadPatch(d, p);
+    else downloadFull(d);
+  }
+
+  function downloadFull(d) {
     st.busy = true;
     show("下载中 0%");
-    var task = plus.downloader.createDownload(fileUrl(d.apk), { filename: DIR, timeout: 30, retry: 1 }, function (dl, status) {
-      if (status !== 200) {
+    fetchFile(fileUrl(d.apk), d.size, function (file, why) {
+      if (!file) {
         st.busy = false;
-        return show("下载失败，再点一次");
+        return show(why);
       }
-      if (d.size && dl.downloadedSize && Number(dl.downloadedSize) !== Number(d.size)) {
-        st.busy = false;
-        return show("下载不完整，再点一次");
-      }
-      show("下载完成，请点安装");
-      plus.runtime.install(dl.filename, { force: false }, function () {
-        st.busy = false;
-        show("正在安装");
-      }, function (e) {
-        st.busy = false;
-        show("安装失败：" + ((e && e.message) || "未知原因"));
-      });
+      installApk(file);
+    });
+  }
+
+  function downloadPatch(d, p) {
+    st.busy = true;
+    show("下载中 0%");
+    fetchFile(fileUrl(p.file), p.size, function (file) {
+      if (!file) return downloadFull(d);
+      show("还原中…");
+      var D = delta();
+      var out = DIR + "zhgc-kebiao-" + d.build + ".apk";
+      var started = false;
+      try {
+        started = !!D.applyAsync(selfApk(), plus.io.convertLocalFileSystemURL(file), plus.io.convertLocalFileSystemURL(out));
+      } catch (e) {}
+      if (!started) return downloadFull(d);
+      var n = 0;
+      (function poll() {
+        var s;
+        try { s = String(D.status()); } catch (e) { s = "error"; }
+        if (s === "running" && ++n < 900) return setTimeout(poll, 200);
+        if (s === "ok") return installApk(out);
+        downloadFull(d);
+      })();
+    });
+  }
+
+  // 下载到 _doc/update/，核对大小；cb(文件, 出错时的提示)
+  function fetchFile(url, size, cb) {
+    var task = plus.downloader.createDownload(url, { filename: DIR, timeout: 30, retry: 1 }, function (dl, status) {
+      if (status !== 200) return cb(null, "下载失败，再点一次");
+      if (size && dl.downloadedSize && Number(dl.downloadedSize) !== Number(size)) return cb(null, "下载不完整，再点一次");
+      cb(dl.filename);
     });
     task.addEventListener("statechanged", function (t) {
       if (t.state === 3 && t.totalSize > 0) show("下载中 " + Math.floor((t.downloadedSize / t.totalSize) * 100) + "%");
@@ -134,14 +264,29 @@ var __YHKJ_UPD__ = (function () {
     task.start();
   }
 
+  function installApk(file) {
+    show("下载完成，请点安装");
+    plus.runtime.install(file, { force: false }, function () {
+      st.busy = false;
+      show("正在安装");
+    }, function (e) {
+      st.busy = false;
+      show("安装失败：" + ((e && e.message) || "未知原因"));
+    });
+  }
+
   return {
     // 关于页打开时：显示补丁版本，后台看一眼有没有新版
     mount: function (vm) {
       st.vm = vm;
       st.base = vm.versionName || "";
-      show(st.text);
-      cleanup();
-      check(false);
+      loadInfo(function () {
+        show(st.text);
+        if (info !== 2) return;
+        cleanup();
+        startHash();
+        check(false);
+      });
     },
     // 点「检查更新」
     click: function (vm) {
@@ -149,7 +294,11 @@ var __YHKJ_UPD__ = (function () {
         st.vm = vm;
         if (!st.base) st.base = vm.versionName || "";
       }
-      check(true);
+      loadInfo(function () {
+        if (info !== 2) return show("");
+        startHash();
+        check(true);
+      });
     }
   };
 })();
