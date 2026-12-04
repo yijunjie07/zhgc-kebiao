@@ -230,7 +230,7 @@
       else up++;
     });
     ui.add.style.display = items.length >= MAX || submitting ? "none" : "";
-    ui.count.textContent = items.length ? items.length + " 张" + (items.length >= MAX ? "（最多 " + MAX + " 张）" : "") : "点 + 从相册选，可以多选";
+    ui.count.textContent = items.length ? items.length + " 张" + (items.length >= MAX ? "（最多 " + MAX + " 张）" : "") : "";
     var hasText = /\S/.test(ui.text.value);
     var label = vm && vm.isSave ? "保存" : "提交";
     if (submitting) {

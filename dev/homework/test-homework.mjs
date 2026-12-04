@@ -154,7 +154,7 @@ try {
   await open();
   let st = await state();
   check("进提交页：盖上我们的页面，标题、作业名", st && st.title === "提交作业结果" && st.sub === "学唱《立春》", st);
-  check("什么都没有：按钮「提交」是灰的，提示从相册选", st && st.btn === "提交" && st.disabled && st.count === "点 + 从相册选，可以多选", st);
+  check("什么都没有：按钮「提交」是灰的，右边不写字", st && st.btn === "提交" && st.disabled && st.count === "", st);
   const look = await js(`(() => { const r = ${SR}; const b = r.querySelector(".zh-btn"), add = r.querySelector(".zh-add").getBoundingClientRect();
     const host = document.getElementById("zhgc-hw").getBoundingClientRect();
     return { pos: getComputedStyle(document.getElementById("zhgc-hw")).position, w: host.width, h: host.height, btnH: b.getBoundingClientRect().height,
