@@ -184,6 +184,8 @@
     ".send.fly:disabled{background:" + C.primary + "}" +
     ".body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px 22px 8px}" +
     ":host([data-kb]) .body{padding-top:44px}" +
+    // 没键盘：贴着网页底边（下面那截白边是 App 的，画不到）；有键盘：离键盘留一点
+    ":host([data-kb]) .card{margin-bottom:10px}" +
     ".ed{position:relative;min-height:2em;outline:0;font-size:17px;line-height:1.65;word-break:break-word;caret-color:" + C.primary + "}" +
     ".ed.empty:before{content:attr(data-ph);position:absolute;left:0;top:0;color:" + C.hint + ";pointer-events:none}" +
     ".ed h3{font-size:20px;line-height:1.5;margin:10px 0 6px}" +
@@ -203,7 +205,7 @@
     ".zh-img .px:after{content:'\\00d7'}" +
     ".stat{flex:none;min-height:24px;padding:2px 24px 6px;text-align:right;font-size:14px;color:" + C.sub + "}" +
     ".stat.bad{color:" + C.red + "}" +
-    ".card{flex:none;position:relative;margin:0 12px 4px;margin-bottom:calc(4px + env(safe-area-inset-bottom));background:" + C.card + ";border:1px solid " + C.line + ";" +
+    ".card{flex:none;position:relative;margin:0 12px 0;margin-bottom:env(safe-area-inset-bottom);background:" + C.card + ";border:1px solid " + C.line + ";" +
     "border-radius:26px;box-shadow:0 2px 10px rgba(0,0,0,.06);overflow:hidden}" +
     ".handle{width:36px;height:4px;border-radius:2px;background:#c4c6cf;margin:9px auto 3px}" +
     ".ctx{display:flex;align-items:center;height:56px;padding:0 8px 0 18px;gap:10px}" +

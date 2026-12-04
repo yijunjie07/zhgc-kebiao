@@ -199,7 +199,7 @@ try {
   const look = await js(`(() => { const h = document.getElementById("zhgc-hw"), r = h.shadowRoot, b = h.getBoundingClientRect();
     const fab = r.querySelector(".send").getBoundingClientRect(), card = r.querySelector(".card").getBoundingClientRect();
     return { pos: getComputedStyle(h).position, w: b.width, h: b.height, fab: Math.round(fab.width), cardBottom: Math.round(card.bottom), cardW: Math.round(card.width) }; })()`);
-  check("样式生效：盖满整个页面（跟着可见区域），发送按钮是 44 的圆，工具卡片浮在底部", look && look.pos === "fixed" && look.w === 357 && look.h === 700 && look.fab === 44 && look.cardBottom === 696 && look.cardW === 333, look);
+  check("样式生效：盖满整个页面（跟着可见区域），发送按钮是 44 的圆，工具卡片浮在底部", look && look.pos === "fixed" && look.w === 357 && look.h === 700 && look.fab === 44 && look.cardBottom === 700 && look.cardW === 333, look);
   await shot("1-empty");
 
   // ---- 打字、加粗、标题 ----
