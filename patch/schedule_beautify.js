@@ -68,7 +68,9 @@
     // 第 1 周周一的日期（YYYY-MM-DD）
     anchors: { manual: {}, cal: {}, app: null, legacy: null },
     // 自动找学期（见 autoStep）：queue 要查的学期，probe 正在等结果的学期，sent 是不是自己发的查询
-    auto: { done: false, queue: null, target: "", pageKey: "", probe: "", sent: false, waited: false, timer: null, relocs: 0 },
+    auto: { done: false, queue: null, target: "", pageKey: "", probe: "", mode: "", since: 0, tries: 0, seen: false, waited: false, timer: null, relocs: 0, requeried: false, log: [] },
+    // 发出去还没回来的课表请求数
+    kbPending: 0,
     // 查过的学期有几门课："学年值|学期值" → 门数
     semCount: {},
     maxPeriod: PERIOD_COUNT,
@@ -691,6 +693,14 @@
             }
           } catch (e) {}
         });
+        xhr.addEventListener("loadend", function () { state.kbPending--; });
+        onKbSend(key);
+        try {
+          return origSend.apply(this, arguments);
+        } catch (err) {
+          state.kbPending--;
+          throw err;
+        }
       }
       return origSend.apply(this, arguments);
     };
@@ -706,8 +716,15 @@
     } catch (e) {}
     var y = s.match(/(?:^|&)xnm=([^&]+)/);
     var q = s.match(/(?:^|&)xqm=([^&]+)/);
-    if (y && q) {
-      try { return decodeURIComponent(y[1]) + "|" + decodeURIComponent(q[1]); } catch (e) {}
+    var xnm = document.getElementById("xnm");
+    var xqm = document.getElementById("xqm");
+    if (y && q && xnm && xqm) {
+      try {
+        var yv = decodeURIComponent(y[1]);
+        var qv = decodeURIComponent(q[1]);
+        // 跟下拉框的值对得上才用
+        if (hasOption(xnm, yv) && hasOption(xqm, qv)) return yv + "|" + qv;
+      } catch (e) {}
     }
     return selectSemKey();
   }
@@ -718,9 +735,11 @@
     state.sawXhr = true;
     // 下拉框已经换成别的学期了：这次返回的不显示，只记下这学期有没有课
     if (k !== selectSemKey()) {
+      autoLog("返回 " + k + " " + courses.length + " 门（不是当前学期，不显示）");
       onSemResult(k, courses.length);
       return;
     }
+    autoLog("返回 " + k + " " + courses.length + " 门");
     state.xhrCourses = courses;
     markRefreshed();
     try {
@@ -753,7 +772,7 @@
     setTimeout(function () {
       // 自动找学期时这学期没课，会接着去查下一个：先别换，继续转圈
       onSemResult(k, courses.length);
-      if (state.auto.probe && state.auto.sent && state.auto.probe !== k) return;
+      if (state.auto.probe && state.auto.mode !== "wait" && state.auto.probe !== k) return;
       finishLoading(true);
       state.viewSemKey = selectSemKey();
       if (state.pendingWeekReset) {
@@ -1022,6 +1041,12 @@
   // 教务页面默认选的学期不一定对（学校的学年下拉框里有 2029-2030 这种还没到的学年）。
   // 打开课表页时按日期（有 App 校历就按校历）算出本学期：先查本学期，没课再查上学期，
   // 都没课就停在本学期。用户自己换过学期以后就不再自动换。
+  //
+  // 页面自己的查询还没回来时，查询按钮点了没反应。所以每查一个学期分三步（auto.mode）：
+  //   wait  页面默认就是这个学期：先等页面自己查完（页面上出了表格或"尚无您的课表"，最多 3.5 秒）；
+  //         钩到了这次返回就直接用。课只认接口返回的，页面表格里的周次可能读错
+  //   send  等页面空闲（按钮能点、没有在途的课表请求）再点查询
+  //   sent  点过了：1.5 秒内没看到这个学期的请求发出去，就回到 send 再点（最多 4 次）
   function autoStep() {
     var a = state.auto;
     if (a.done || a.probe || state.userPickedSem) return;
@@ -1031,27 +1056,19 @@
       var cur = currentTerm();
       a.target = termKey(cur) || "";
       // 下拉框里认不出学期：就用页面默认的
-      if (!a.target) { a.done = true; return; }
+      if (!a.target) { a.done = true; autoLog("认不出学期下拉框，用页面默认的"); return; }
       a.queue = [a.target];
       var pk = termKey(prevTerm(cur));
       if (pk) a.queue.push(pk);
+      autoLog("本学期 " + a.target + "，页面默认 " + a.pageKey);
     }
     var sel = selectSemKey();
     while (a.queue.length) {
       var k = a.queue[0];
       var n = state.semCount[k];
       if (n === undefined) {
-        a.probe = k;
-        if (k === sel && !a.waited) {
-          // 页面默认就是这个学期：先等页面自己的查询，等不到再自己查
-          a.waited = true;
-          a.sent = false;
-          a.timer = setTimeout(probeTimeout, 3500);
-        } else {
-          a.sent = true;
-          a.timer = setTimeout(probeTimeout, 8000);
-          setSelectAndQuery(k);
-        }
+        startProbe(k, k === sel && !a.waited ? "wait" : "send");
+        if (a.mode === "wait") a.waited = true;
         return;
       }
       if (n > 0) break;
@@ -1060,13 +1077,90 @@
     // 找到有课的学期；都没课就回到本学期。还没选上的话再查一次，结果回来才算找完
     var dest = a.queue.length ? a.queue[0] : a.target;
     if (dest !== sel) {
-      a.probe = dest;
-      a.sent = true;
-      a.timer = setTimeout(probeTimeout, 8000);
-      setSelectAndQuery(dest);
+      startProbe(dest, "send");
       return;
     }
     a.done = true;
+    autoLog("停在 " + sel);
+  }
+
+  // 量"过了多久"用的时钟：不受系统时间调整影响
+  function mono() {
+    return window.performance && performance.now ? performance.now() : Date.now();
+  }
+
+  function startProbe(k, mode) {
+    var a = state.auto;
+    a.probe = k;
+    a.mode = mode;
+    a.since = mono();
+    a.tries = 0;
+    a.seen = false;
+    // 还没显示课的话，表头（第几周、日期）先按要查的这个学期显示
+    if (!state.courses.length) state.viewSemKey = k;
+    if (mode === "wait") autoLog("等页面自己查 " + k);
+    else startLoading();
+    autoPump();
+  }
+
+  function autoPump() {
+    var a = state.auto;
+    clearTimeout(a.timer);
+    if (!a.probe || a.done) return;
+    var el = mono() - a.since;
+    if (a.mode === "wait") {
+      // 3.5 秒还没等到页面自己的结果，就自己查（按钮不能点就最多等到 12 秒）
+      if (el > 3500 && (queryReady() || el > 12000)) {
+        a.mode = "send";
+        a.since = mono();
+        el = 0;
+      }
+    }
+    if (a.mode === "send") {
+      if (queryReady()) {
+        a.tries++;
+        a.mode = "sent";
+        a.since = mono();
+        a.seen = false;
+        autoLog("查 " + a.probe + (a.tries > 1 ? "（第 " + a.tries + " 次点）" : ""));
+        setSelectAndQuery(a.probe);
+      } else if (el > 12000) {
+        autoGiveUp("查询按钮一直不能点");
+        return;
+      }
+    } else if (a.mode === "sent") {
+      if (!a.seen && el > 1500) {
+        if (a.tries < 4) {
+          // 点了查询却没发出请求（页面还在忙）：等能点了再点
+          a.mode = "send";
+          a.since = mono();
+        } else {
+          autoGiveUp("点查询没反应");
+          return;
+        }
+      } else if (a.seen && el > 12000) {
+        autoGiveUp("等不到返回");
+        return;
+      }
+    }
+    a.timer = setTimeout(autoPump, 250);
+  }
+
+  // 页面空闲：查询按钮能点，也没有还没回来的课表请求
+  function queryReady() {
+    var b = findQueryButton();
+    if (b && (b.disabled || /(^|\s)disabled(\s|$)/.test(b.className || ""))) return false;
+    return state.kbPending <= 0;
+  }
+
+  function autoGiveUp(why) {
+    var a = state.auto;
+    clearTimeout(a.timer);
+    autoLog("放弃 " + a.probe + "：" + why);
+    a.probe = "";
+    a.mode = "";
+    a.done = true;
+    finishLoading();
   }
 
   // 查到一个学期的结果（n 门课）
@@ -1076,40 +1170,23 @@
     if (a.probe !== k) return;
     clearTimeout(a.timer);
     a.probe = "";
-    a.sent = false;
+    a.mode = "";
     autoStep();
   }
 
-  function probeTimeout() {
+  // 看到一个课表请求发出去了
+  function onKbSend(k) {
+    state.kbPending++;
+    autoLog("请求 " + k);
     var a = state.auto;
-    var k = a.probe;
-    if (!k) return;
-    if (!a.sent) {
-      // 页面自己的查询没等到结果：自己查一次
-      a.probe = "";
-      autoStep();
-      return;
-    }
-    // 钩不到教务接口时，只能看页面上显示的
-    if (!state.sawXhr && selectSemKey() === k) {
-      var n = domCourseCount();
-      if (n > 0 || isServerNoSchedule()) {
-        onSemResult(k, n);
-        return;
-      }
-    }
-    // 网太慢，等不到：停在这个学期，不再自动换
-    a.probe = "";
-    a.sent = false;
-    a.done = true;
-    if (qShadow("#" + ROOT_ID)) render();
+    if (a.probe === k) a.seen = true;
   }
 
   function stopAuto() {
     var a = state.auto;
     clearTimeout(a.timer);
     a.probe = "";
-    a.sent = false;
+    a.mode = "";
     a.done = true;
   }
 
@@ -1122,7 +1199,15 @@
     a.relocs++;
     a.done = false;
     a.queue = null;
+    autoLog("本学期变成 " + tk + "，重新找");
     if (!a.probe) autoStep();
+  }
+
+  // 找学期的过程记下来，显示在"调试信息"里
+  function autoLog(msg) {
+    var t = (mono() / 1000).toFixed(1);
+    state.auto.log.push(t + "s " + msg);
+    if (state.auto.log.length > 24) state.auto.log.shift();
   }
 
   function domCourseCount() {
@@ -1130,8 +1215,7 @@
     return tbl ? parseTableDom(tbl).length : 0;
   }
 
-  function clickOriginalQuery() {
-    startLoading();
+  function findQueryButton() {
     var qBtn = document.getElementById("search_go") || document.querySelector("button[id*='search'], #btn_cx");
     if (!qBtn) {
       var allBtns = document.querySelectorAll("button, input[type='button']");
@@ -1139,6 +1223,12 @@
         if ((allBtns[k].innerText || allBtns[k].value || "").indexOf("\u67E5\u8BE2") !== -1) { qBtn = allBtns[k]; break; }
       }
     }
+    return qBtn;
+  }
+
+  function clickOriginalQuery() {
+    startLoading();
+    var qBtn = findQueryButton();
     if (qBtn) qBtn.click();
     setTimeout(refreshFromPage, 400);
     setTimeout(refreshFromPage, 1000);
@@ -1536,8 +1626,9 @@
     lines.push("学期: " + k + (state.userPickedSem ? "（手动切换过，原学期 " + state.homeSemKey + "）" : ""));
     var au = state.auto;
     var xnmEl = document.getElementById("xnm");
-    lines.push("  本学期: " + (termKey(currentTerm()) || "认不出") + " | 页面默认: " + (au.pageKey || "-") + " | 自动: " + (au.probe ? "在查 " + au.probe : (au.done ? "完成" : "未开始")) + " | 已查: " + (JSON.stringify(state.semCount) || "-"));
+    lines.push("  本学期: " + (termKey(currentTerm()) || "认不出") + " | 页面默认: " + (au.pageKey || "-") + " | 自动: " + (au.probe ? "在查 " + au.probe + "（" + au.mode + "）" : (au.done ? "完成" : "未开始")) + " | 已查: " + (JSON.stringify(state.semCount) || "-"));
     if (xnmEl && xnmEl.options.length) lines.push("  学年选项: " + xnmEl.options[0].text + " … " + xnmEl.options[xnmEl.options.length - 1].text + "（" + xnmEl.options.length + " 个）");
+    for (var li = 0; li < au.log.length; li++) lines.push("  · " + au.log[li]);
     lines.push("本周: " + (an ? "第" + currentWeek() + "周 | 来源: " + (SRC_LABEL[an.src] || an.src) + " | 第1周周一: " + an.start : "未知"));
     lines.push("  手动: " + (a.manual[k] || "-") + " | 课表接口: " + (a.cal[k] ? a.cal[k].start + " (" + a.cal[k].src + ")" : "-"));
     lines.push("  App校历: " + (a.app ? a.app.start + "（" + a.app.at + " 是第" + a.app.week + "周）" : "-") + " | 旧版: " + (a.legacy || "-"));
@@ -1908,16 +1999,22 @@
     var list = [];
     if (state.xhrCourses && state.xhrCourses.length > 0) {
       list = state.xhrCourses;
-    } else if (!(a.probe && a.sent)) {
-      // 自动找学期、正在查别的学期时，页面上的表格还是旧学期的，不读
+    } else if (!a.probe) {
+      // 自动找学期时不读页面上的表格：可能是旧学期的，而且表格里的周次可能读错，只认接口返回的
       var tbl = findScheduleTable(document);
       if (tbl) list = parseTableDom(tbl);
       if (list.length > 0 && !state.lastRefresh) markRefreshed();
     }
-    // 在等页面自己的第一次查询（脚本注入前发出去的请求钩不到）：看页面上显示的结果
-    if (a.probe && !a.sent && !state.xhrCourses && selectSemKey() === a.probe) {
-      if (list.length > 0) onSemResult(a.probe, list.length);
-      else if (isServerNoSchedule()) onSemResult(a.probe, 0);
+    // 在等页面自己的第一次查询（脚本注入前发出去的请求钩不到）：页面上出了结果，说明页面查完了，
+    // 再自己从接口取一次（不直接用表格里的课）
+    if (a.probe && a.mode === "wait" && selectSemKey() === a.probe) {
+      var dn = domCourseCount();
+      if (dn > 0 || isServerNoSchedule()) {
+        autoLog("页面自己查完了（表格里 " + dn + " 门），从接口再取一次");
+        a.mode = "send";
+        a.since = mono();
+        autoPump();
+      }
     }
     list = dedupeCourses(list);
     // 正在查询时，新数据回来之前先留着旧课表，不让课表突然变空
@@ -1938,6 +2035,17 @@
     if (list !== state.courses) buildColorMap(list);
     state.courses = list;
     state.active = true;
+
+    // 兜底：找完了，这学期明明查到有课却没显示出来，自己再查一次（只查一次）
+    if (a.done && !a.requeried && !state.userPickedSem && !state.loading && list.length === 0 && state.semCount[selectSemKey()] > 0) {
+      a.requeried = true;
+      autoLog("有课但没显示出来，再查一次");
+      delete state.semCount[selectSemKey()];
+      a.done = false;
+      a.waited = true;
+      a.queue = [selectSemKey()];
+      autoStep();
+    }
 
     if (!state.userPickedWeek) state.selectedWeek = autoWeek();
     else state.selectedWeek = Math.max(1, Math.min(state.maxWeek, state.selectedWeek));

@@ -53,24 +53,56 @@
   document.getElementById("xqm").value = term[1];
 
   function query() {
+    // busy=1：查询没回来之前按钮是禁用的，这时点查询没反应
+    var btn = document.getElementById("search_go");
+    if (q.get("busy")) btn.disabled = true;
     var xnm = document.getElementById("xnm").value;
     var xqm = document.getElementById("xqm").value;
     var kb = document.getElementById("kb");
     window.__queryCount = (window.__queryCount || 0) + 1;
     var x = new XMLHttpRequest();
     // 正方是 POST，学年学期在请求体里
-    x.open("POST", (HAVE[xnm + "-" + xqm] ? "kb-" + xnm + "-" + xqm : "kb-empty") + ".json?xskbcx");
+    // delay=毫秒：模拟教务响应慢（请求马上发出去，服务器晚点回；第一次加载用 delay0）
+    var delay = window.__queryCount > 1 ? parseInt(q.get("delay") || "0", 10) : parseInt(q.get("delay0") || "0", 10);
+    x.open("POST", (HAVE[xnm + "-" + xqm] ? "kb-" + xnm + "-" + xqm : "kb-empty") + ".json?xskbcx" + (delay ? "&sleep=" + delay : ""));
     x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
     kb.textContent = "";
     x.onload = function () {
-      var n = x.status === 200 ? JSON.parse(x.responseText).kbList.length : 0;
-      kb.textContent = n ? "共 " + n + " 门课" : "尚无您的课表";
+      btn.disabled = false;
+      var list = x.status === 200 ? JSON.parse(x.responseText).kbList : [];
+      kb.textContent = list.length ? "共 " + list.length + " 门课" : "尚无您的课表";
+      if (list.length && q.get("dom")) renderTable(kb, list);
     };
-    // delay=毫秒：模拟教务响应慢（第一次加载不延迟）
-    var delay = window.__queryCount > 1 ? parseInt(q.get("delay") || "0", 10) : parseInt(q.get("delay0") || "0", 10);
-    setTimeout(function () { x.send("xnm=" + xnm + "&xqm=" + xqm + "&kzlx=ck&xsdm="); }, delay);
+    x.send("xnm=" + xnm + "&xqm=" + xqm + "&kzlx=ck&xsdm=");
   }
   document.getElementById("search_go").onclick = query;
+
+  // dom=1：像正方一样把课画成表格（#kbgrid_table_0 + .timetable_con）
+  // domweeks=2-3周：表格里的周次跟接口对不上（模拟补丁读页面表格读错）
+  function renderTable(box, list) {
+    var days = ["", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"];
+    var t = document.createElement("table");
+    t.id = "kbgrid_table_0";
+    var html = "<tr><td>节次</td>";
+    for (var d = 1; d <= 7; d++) html += "<td>" + days[d] + "</td>";
+    html += "</tr>";
+    for (var p = 1; p <= 13; p++) {
+      html += "<tr><td>" + p + "</td>";
+      for (var d2 = 1; d2 <= 7; d2++) {
+        html += '<td id="' + d2 + "-" + p + '">';
+        list.forEach(function (c) {
+          if (parseInt(c.xqj, 10) !== d2 || parseInt(c.jcs, 10) !== p) return;
+          html += '<div class="timetable_con"><span class="title">' + c.kcmc + "</span>" +
+            '<p><span title="节/周"></span> (' + c.jcs + "节)" + (q.get("domweeks") || c.zcd) + "</p>" +
+            '<p><span title="上课地点"></span> ' + (c.cdmc || "") + "</p></div>";
+        });
+        html += "</td>";
+      }
+      html += "</tr>";
+    }
+    t.innerHTML = html;
+    box.appendChild(t);
+  }
 
   function shadow() { var h = document.getElementById("yhkj-kb-host"); return h && h.shadowRoot; }
 
