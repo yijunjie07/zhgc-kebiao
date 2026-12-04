@@ -9,7 +9,8 @@
   3. packagesWebpage/webPage/webPage.js 网页标题事件后面插 patch/webpage_week.js（向校历要本周）
   4. app-service.js                     一键更新（只在设置了环境变量 UPDATE_URL 时）：
                                         最前面插 patch/app_update.js，「关于」页的版本行和「检查更新」接上它
-                                        （PATCH_BUILD / PATCH_VER 是这次打包的补丁编号和显示用的版本，build.sh 会设置）
+                                        （PATCH_SEMVER / PATCH_PRE / PATCH_BUILD / PATCH_VER：版本号、是不是测试版、
+                                         打包编号、显示用的版本，build.sh 会设置）
 
 找不到插入位置（一般是 App 更新了）就报错退出，见 docs/NOTES.md「App 更新以后」。
 """
@@ -125,13 +126,18 @@ def patch_app_update(root):
     build = os.environ.get("PATCH_BUILD", "").strip()
     if not build.isdigit():
         fail("没有 PATCH_BUILD（补丁编号，build.sh 会按打包时间设置）")
-    ver = os.environ.get("PATCH_VER", "").strip() or build
+    semver = os.environ.get("PATCH_SEMVER", "").strip()
+    if not re.match(r"^\d+\.\d+\.\d+$", semver):
+        fail(f"PATCH_SEMVER 不对：{semver!r}（版本号，build.sh 从 VERSION 读）")
+    pre = "1" if os.environ.get("PATCH_PRE", "").strip() == "1" else "0"
+    ver = os.environ.get("PATCH_VER", "").strip() or "v" + semver
     for anchor in (ABOUT_CLICK, ABOUT_MOUNT):
         if text.count(anchor) != 1:
             fail(f"app-service.js 里「关于」页的 {anchor} 出现 {text.count(anchor)} 次（应该 1 次）")
 
     src = read(os.path.join(HERE, "app_update.js"))
-    for key, val in (("@@UPDATE_URL@@", url), ("@@PATCH_BUILD@@", build), ("@@PATCH_VER@@", ver)):
+    for key, val in (("@@UPDATE_URL@@", url), ("@@PATCH_BUILD@@", build), ("@@PATCH_SEMVER@@", semver),
+                     ("@@PATCH_PRE@@", pre), ("@@PATCH_VER@@", ver)):
         if src.count(key) != 1:
             fail(f"app_update.js 里的 {key} 出现 {src.count(key)} 次（应该 1 次）")
         src = src.replace(key, json.dumps(val, ensure_ascii=False)[1:-1])

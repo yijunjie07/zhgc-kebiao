@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>补丁更新</title>
+<style>
+:root{--bg:#f2f2f7;--card:#fff;--text:#1c1c1e;--sub:#8a8a8e;--line:#e3e3e8;--blue:#0a64d6;--green:#1f9d55;--red:#d70015;--orange:#b25e00}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#f2f2f7;--sub:#98989f;--line:#38383a;--blue:#4c9bff;--green:#30d158;--red:#ff453a;--orange:#ff9f0a}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif}
+main{max-width:600px;margin:0 auto;padding:22px 16px 40px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:24px;line-height:1.2;font-weight:700;margin:0}
+.status{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:15px}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--sub)}
+.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}.dot.warn{background:var(--orange)}
+.result{color:var(--sub);font-size:13px;margin:2px 0 0 17px;min-height:19px}
+.result.bad{color:var(--red);white-space:pre-wrap}
+.result.warn{color:var(--orange)}
+.result.done{color:var(--text)}
+h2{font-size:13px;font-weight:400;color:var(--sub);margin:26px 14px 7px}
+.group{background:var(--card);border-radius:12px;overflow:hidden}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:11px 14px;position:relative}
+.row+.row::before,.line::before{content:"";position:absolute;left:14px;right:0;top:0;border-top:1px solid var(--line)}
+.k{color:var(--sub);flex:none}
+.v{text-align:right;min-width:0;overflow-wrap:anywhere}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px}
+.warn{color:var(--orange)}
+.line{position:relative;padding:11px 14px;font-size:13px;color:var(--sub)}
+.line.bad{color:var(--red);white-space:pre-wrap;overflow-wrap:anywhere}
+.line.warn{color:var(--orange)}
+.acts{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px}
+.acts::before{content:"";position:absolute;left:14px;right:0;top:0;border-top:1px solid var(--line)}
+.empty{padding:13px 14px;color:var(--sub)}
+a{color:var(--blue);text-decoration:none}
+button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;-webkit-tap-highlight-color:transparent}
+.btn{background:var(--blue);color:#fff;padding:8px 16px}
+#check{background:transparent;color:var(--blue);padding:6px 0;font-size:16px}
+#check:disabled{color:var(--sub);cursor:default}
+.spin{width:13px;height:13px;flex:none;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.foot{color:var(--sub);font-size:13px;margin:22px 14px 0}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>补丁更新</h1>
+    <button id="check" type="button">马上检查</button>
+  </header>
+  <div class="status"><span class="dot" id="dot"></span><span id="phase">正在连接服务器…</span></div>
+  <div class="result" id="result"></div>
+  <div id="channels"></div>
+  <h2>服务器</h2>
+  <div class="group" id="server"><div class="empty">…</div></div>
+  <p class="foot">App 里「我的 → 关于 → 检查更新」从这里取新版。第一次安装：用手机浏览器打开这个页面，下载正式版装上。</p>
+</main>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var st = null;
+  var skew = 0;            // 服务器时间 - 本机时间（秒）
+  var checking = false;    // 点了「马上检查」，还没看到这次检查的结果
+  var checkFrom = 0;
+  var clickedAt = 0;       // 本机时间：按钮至少转 0.8 秒，看得出点上了
+  var doneAt = 0;          // 本机时间：刚检查完，结果高亮显示一会儿
+  var timer = null;
+  var failures = 0;
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function nowS() { return Date.now() / 1000 + skew; }
+  function span(sec) {
+    sec = Math.max(0, Math.round(sec));
+    if (sec < 60) return sec + " 秒";
+    if (sec < 3600) return Math.round(sec / 60) + " 分钟";
+    if (sec < 86400 * 2) return Math.round(sec / 3600) + " 小时";
+    return Math.round(sec / 86400) + " 天";
+  }
+  function ago(ts) {
+    if (!ts) return "";
+    var d = nowS() - ts;
+    return d < 5 ? "刚刚" : span(d) + "前";
+  }
+  function size(n) {
+    if (!n) return "";
+    return n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : Math.round(n / 1048576) + " MB";
+  }
+  function row(k, v, cls) {
+    return '<div class="row"><span class="k">' + k + '</span><span class="v' + (cls ? " " + cls : "") + '">' + v + "</span></div>";
+  }
+
+  function renderStatus() {
+    var dot = $("dot"), phase = $("phase"), res = $("result");
+    var busy = st.phase || checking || Date.now() - clickedAt < 800;
+    var failed = st.channels.some(function (c) { return c.error; });
+    var text;
+    if (st.phase === "building") text = "正在打包" + esc(st.building) + " · 已 " + span(nowS() - st.phase_since);
+    else if (st.phase === "checking" || checking) text = "正在看 GitHub 有没有新提交";
+    else if (st.error) text = "上次检查出错了";
+    else text = "空闲 · " + (st.last_check_ts ? ago(st.last_check_ts) + "检查过 · " : "") + (st.next_check > nowS() ? span(st.next_check - nowS()) + "后再看" : "马上就看");
+    dot.className = busy ? "spin" : "dot " + (st.error ? "bad" : failed ? "warn" : "ok");
+    phase.innerHTML = text;
+    if (st.error) {
+      res.className = "result bad";
+      res.textContent = st.error;
+    } else if (busy) {
+      res.className = "result";
+      res.textContent = "";
+    } else {
+      var fresh = Date.now() - doneAt < 15000;
+      res.className = "result" + (failed ? " warn" : fresh ? " done" : "");
+      res.textContent = st.last_result ? (fresh ? "检查完了：" : "上次检查：") + st.last_result + (failed && st.last_result.indexOf("失败") < 0 ? "（有版本上次打包失败，见下面）" : "") : "";
+    }
+    var b = $("check");
+    b.disabled = !!busy;
+    b.innerHTML = busy ? '<span class="spin"></span>' + (st.phase === "building" ? "打包中" : "检查中") : "马上检查";
+  }
+
+  function renderChannels() {
+    var html = "";
+    st.channels.forEach(function (c) {
+      html += "<h2>" + esc(c.name) + "（" + esc(c.branch) + " 分支）</h2><div class=\"group\">";
+      var p = c.published;
+      if (p) {
+        html += row("版本", esc(p.version));
+        html += row("打包时间", esc(String(p.time || "").slice(5, 16)));
+        if (p.message) html += row("内容", esc(p.message));
+        html += row("提交", esc(p.commit), "mono");
+        html += '<div class="acts"><a class="btn" href="' + esc(p.apk) + '">下载安装包 · ' + size(p.size) + "</a>" +
+          (c.log && !c.error ? '<a href="logs/' + esc(c.log) + '">打包日志</a>' : "") + "</div>";
+      } else {
+        html += '<div class="empty">' + (c.id === "test" ? "现在没有测试版" : "还没有打包好的版本") + "</div>";
+      }
+      if (c.warn) html += '<div class="line warn">' + esc(c.warn) + "</div>";
+      if (c.note) html += '<div class="line">' + esc(c.note) + "</div>";
+      if (c.error) {
+        html += '<div class="line bad">上次打包失败（' + esc(String(c.built_at).slice(5, 16)) + "）：" + esc(c.error) + "</div>";
+        if (c.log) html += '<div class="acts"><a href="logs/' + esc(c.log) + '">看完整的打包日志</a></div>';
+      }
+      html += "</div>";
+    });
+    $("channels").innerHTML = html;
+  }
+
+  function renderServer() {
+    var school = st.school_version || "", base = st.base_version || "";
+    var schoolCell = esc(school || "没问到");
+    if (school && base && school.replace(/^[Vv]/, "") !== base) schoolCell = '<span class="warn">' + esc(school) + "（有新版本）</span>";
+    var html = "";
+    html += row("已运行", span(nowS() - st.started));
+    html += row("代码", esc(st.repo), "mono");
+    html += row("检查间隔", "每 " + span(st.poll));
+    html += row("打包用的学校 App", esc(base || "还没打过"));
+    html += row("学校官网最新", schoolCell);
+    html += row("磁盘剩余", size(st.disk_free) || "未知");
+    if (school && base && school.replace(/^[Vv]/, "") !== base) {
+      html += '<div class="line">学校 App 出了新版本。补丁可能要跟着改；改好以后删掉服务器上的 data/base.apk，再点「马上检查」，就会用新版重新打包。</div>';
+    }
+    $("server").innerHTML = html;
+  }
+
+  function render() {
+    renderStatus();
+    renderChannels();
+    renderServer();
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    var busy = (st && st.phase) || checking;
+    timer = setTimeout(load, busy ? 1000 : 5000);
+  }
+
+  function load() {
+    var x = new XMLHttpRequest();
+    x.open("GET", "status.json?t=" + Date.now());
+    x.timeout = 8000;
+    x.onload = function () {
+      try {
+        if (x.status !== 200) throw new Error(x.status);
+        st = JSON.parse(x.responseText);
+        skew = st.now - Date.now() / 1000;
+        failures = 0;
+        // 这次「马上检查」已经做完
+        if (checking && !st.phase && st.last_check_ts >= checkFrom) { checking = false; doneAt = Date.now(); }
+        if (checking && nowS() - checkFrom > 600) checking = false;
+        render();
+      } catch (e) { offline(); }
+      schedule();
+    };
+    x.onerror = x.ontimeout = function () { offline(); schedule(); };
+    x.send();
+  }
+
+  function offline() {
+    failures++;
+    if (failures < 2 && st) return;
+    $("dot").className = "dot bad";
+    $("phase").textContent = "连不上更新服务器";
+    $("result").className = "result";
+    $("result").textContent = "页面会自己重试。服务器上可以看 docker compose ps / docker compose logs。";
+  }
+
+  $("check").addEventListener("click", function () {
+    if (checking || (st && st.phase)) return;
+    checking = true;
+    clickedAt = Date.now();
+    checkFrom = nowS() - 1;
+    if (st) renderStatus();
+    var x = new XMLHttpRequest();
+    x.open("POST", "check");
+    x.setRequestHeader("Accept", "application/json");
+    x.onloadend = function () { load(); setTimeout(function () { if (st) renderStatus(); }, 850); };
+    x.send();
+  });
+
+  // 切回这个页面时马上刷新
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) load(); });
+  load();
+})();
+</script>
+</body>
+</html>
