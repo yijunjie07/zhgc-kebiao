@@ -53,12 +53,13 @@ ABOUT_CLICK = 'showModal:()=>{n.value.open("about")}'
 ABOUT_CLICK_NEW = 'showModal:()=>{typeof __YHKJ_UPD__!=="undefined"?__YHKJ_UPD__.click(o):n.value.open("about")}'
 ABOUT_MOUNT = 'o.versionName=e.appWgtVersion,'
 ABOUT_MOUNT_NEW = 'o.versionName=e.appWgtVersion,typeof __YHKJ_UPD__!=="undefined"&&__YHKJ_UPD__.mount(o),'
-# 「检查更新」那一行后面加「补丁功能」开关（写法照抄 App 自己别的页面里的 switch）
+# 「检查更新」那一行后面加一行「补丁功能：[开关]」，靠左排在一起（switch 的写法照抄 App 自己别的页面）
 ABOUT_ROW = '"检查更新"),e.createElementVNode("view",{class:"iconfont icon-liebiaoyoujiantou-16",style:{color:"#D8D8D8"}})])'
-ABOUT_ROW_NEW = (ABOUT_ROW + ',e.createElementVNode("view",{class:"flex flex-sb flex-vc aboutApp-custom-box"'
+ABOUT_ROW_NEW = (ABOUT_ROW + ',e.createElementVNode("view",{class:"flex flex-vc aboutApp-custom-box"'
                  '+("YES"===o.NOT_IMPLEMENTS_ABILITY_ENABLE_STATUS?" aboutApp-custom-box-border":"")},'
-                 '[e.createElementVNode("view",{class:"aboutApp-custom-box-font"},"补丁功能"),'
-                 'e.createElementVNode("switch",{checked:o.zhgcOn!==!1,style:{transform:"scale(0.7)"},'
+                 '[e.createElementVNode("view",{class:"aboutApp-custom-box-font"},"补丁功能："),'
+                 'e.createElementVNode("switch",{checked:o.zhgcOn!==!1,'
+                 'style:{transform:"scale(0.7)","transform-origin":"left center","margin-left":"4px"},'
                  'onChange:x=>{typeof __YHKJ_UPD__!=="undefined"&&__YHKJ_UPD__.toggle(o,x.detail.value)}},null,40,["checked","onChange"])])')
 ABOUT_MARKERS = [("/*ZHGC-ABOUT-START*/", "/*ZHGC-ABOUT-END*/\n"),
                  ("/*YHKJ-UPD-START*/", "/*YHKJ-UPD-END*/\n")]

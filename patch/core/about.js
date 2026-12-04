@@ -309,20 +309,15 @@ var __YHKJ_UPD__ = (function () {
         check(false);
       });
     },
-    // 点「补丁功能」开关
+    // 点「补丁功能」开关。版本行不写提示；没存上就把开关拨回去
     toggle: function (vm, on) {
       if (vm && vm !== st.vm) st.vm = vm;
       on = !!on;
       if (setPatch(on)) {
         if (vm) vm.zhgcOn = on;
-        if (!st.busy) show(on ? "补丁已打开，重新进课表页生效" : "补丁已关闭，课表页是学校原来的样子");
-      } else {
-        // 没存上：开关拨回去
-        if (vm) {
-          vm.zhgcOn = on;
-          setTimeout(function () { vm.zhgcOn = !on; }, 0);
-        }
-        if (!st.busy) show("开关没存上");
+      } else if (vm) {
+        vm.zhgcOn = on;
+        setTimeout(function () { vm.zhgcOn = !on; }, 0);
       }
     },
     // 点「检查更新」

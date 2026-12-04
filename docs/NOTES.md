@@ -58,7 +58,7 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 - 状态存在 SharedPreferences `zhgc_patch` 的 `enabled`（默认 `true`，读不到也当打开），Java 类 `com.zhgc.kebiao.ZhgcSwitch`（`patch/core/java/ZhgcSwitch.java`）：
   - 注入器 `ZhgcInjector` 一开头调 `ZhgcSwitch.enabled(WebView)`，关着就不注入；
   - 功能的 `webpage_title` 代码（课表的 `app_week.js`）、`about.js` 用 `plus.android.importClass("com.zhgc.kebiao.ZhgcSwitch")` 调 `enabled(Context)` / `set(Context, boolean)`（Context 用 `plus.android.runtimeMainActivity()`），出错都当开着。
-- 开关那一行是 `apply.py` 插在「关于」页「检查更新」那一行后面的（`ABOUT_ROW`），写法照抄 App 自己别的页面的 `createElementVNode("switch", …, null, 40, ["checked","onChange"])`，状态在 `o.zhgcOn`。
+- 开关那一行是 `apply.py` 插在「关于」页「检查更新」那一行后面的（`ABOUT_ROW`）：「补丁功能：」后面紧跟着开关，靠左排在一起；切换后版本行不写提示，没存上就把开关拨回去。写法照抄 App 自己别的页面的 `createElementVNode("switch", …, null, 40, ["checked","onChange"])`，状态在 `o.zhgcOn`。
 - **以后加新的功能补丁，开始干活前都要先看这个开关。**
 - 我们的 Java 类（`patch/core/java/`）不管有没有设置 `UPDATE_URL` 都会放进 App（注入器本身就是其中之一）；改了 Java 要运行 `dev/make-smali.sh` 重新生成 `patch/core/smali/`。
 

@@ -313,16 +313,16 @@ const sizes = (u) => ({ status: 200, size: u.endsWith(".zdelta") ? (u.includes("
   const o = page();
   upd.mount(o);
   upd.toggle(o, false);
-  check("开关：关掉 → 存下来，版本行写出来", JSON.stringify(log.sets) === "[false]" && o.zhgcOn === false && o.versionName === ME + " · 补丁已关闭，课表页是学校原来的样子", { s: log.sets, on: o.zhgcOn, v: o.versionName });
+  check("开关：关掉 → 存下来，版本行不写提示", JSON.stringify(log.sets) === "[false]" && o.zhgcOn === false && o.versionName === ME, { s: log.sets, on: o.zhgcOn, v: o.versionName });
   upd.toggle(o, true);
-  check("开关：再打开", JSON.stringify(log.sets) === "[false,true]" && o.zhgcOn === true && o.versionName.endsWith("· 补丁已打开，重新进课表页生效"), { s: log.sets, v: o.versionName });
+  check("开关：再打开，版本行也不写提示", JSON.stringify(log.sets) === "[false,true]" && o.zhgcOn === true && o.versionName === ME, { s: log.sets, v: o.versionName });
 }
 {
   const { upd, page } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), sw: { on: true, failSet: true } });
   const o = page();
   upd.mount(o);
   upd.toggle(o, false);
-  check("开关：没存上 → 拨回去，写出来", o.zhgcOn === true && o.versionName.endsWith("· 开关没存上"), { on: o.zhgcOn, v: o.versionName });
+  check("开关：没存上 → 拨回去，版本行不写提示", o.zhgcOn === true && o.versionName === ME, { on: o.zhgcOn, v: o.versionName });
 }
 {
   const { upd, log, page } = setup({ server: both(rel("1.2.0", BUILD + 1), NOTFOUND), sw: { on: false } });
