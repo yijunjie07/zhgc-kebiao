@@ -84,7 +84,7 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 - `local.conf` 里有 `UPDATE_URL` 时，`apply.py` 把 `patch/core/about.js` 插到 `app-service.js` 最前面（`/*YHKJ-UPD-START*/…END*/`），定义全局的 `__YHKJ_UPD__`，再改「我的 → 关于」页（`packagesMy/my/aboutApp`，组件里的响应式对象叫 `o`）两处：
   - `showModal:()=>{n.value.open("about")}`（点「检查更新」）→ 调 `__YHKJ_UPD__.click(o)`
   - `o.versionName=e.appWgtVersion,`（打开页面时设版本号）→ 后面加 `__YHKJ_UPD__.mount(o)`
-  - 状态都写在 `o.versionName` 里（页面显示「版本：V」+ 它）。只有点「检查更新」发现新版时用 `uni.showModal` 问一下「发现新版本 …，现在更新吗？」，点「更新」才下载。
+  - 状态都写在 `o.versionName` 里（页面显示「版本：V」+ 它）。只有点「检查更新」发现新版时用 `uni.showModal` 问一下「发现新版本 v1.4.1 正式版（186 KB），现在更新吗？」（正式版、测试版版本号可能一样，所以都写出来），点「更新」才下载。
 - **每次打包会变的东西**（更新地址、版本号、打包编号）写在 `www/zhgc-patch.json`，`about.js` 运行时用 `plus.io` 读 `_www/zhgc-patch.json`。别再写进 `app-service.js`：它压缩后将近 1 MB，每次都变的话增量补丁就大了。
 - **增量更新**：
   - 服务器（`server/zdelta.py`）发布新版时，给 `www/`、`www/test/` 里留着的最近 6 个旧安装包各做一个补丁 `patches/<旧包 SHA-256 前 16 位>-<编号>.zdelta`，生成完自己还原一遍核对，写进 `latest.json` 的 `patches`（旧包 SHA-256 → 文件、大小）。

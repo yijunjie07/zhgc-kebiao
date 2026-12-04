@@ -267,16 +267,22 @@ var __YHKJ_UPD__ = (function () {
       }
       withSha(function () {
         st.busy = false;
-        show("有新版 " + (d.version || "") + sizeText(d));
+        show("有新版 " + verText(d) + sizeText(d));
         if (install) ask(d);
       });
     });
   }
 
+  // 「v1.4.0 正式版」「v1.4.0 测试版」：两个版本的版本号可能一样，都写出来是哪个
+  function verText(d) {
+    if (!d.semver) return String(d.version || "");
+    return "v" + d.semver + (d.prerelease ? " 测试版" : " 正式版");
+  }
+
   function ask(d) {
     uni.showModal({
       title: "发现新版本",
-      content: (d.version || "") + sizeText(d) + "，现在更新吗？",
+      content: verText(d) + sizeText(d) + "，现在更新吗？",
       confirmText: "更新",
       cancelText: "取消",
       success: function (r) {
