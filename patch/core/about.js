@@ -1,11 +1,12 @@
 // 「我的 → 关于」页：版本那一行显示补丁版本；点「检查更新」从自己的服务器拉新 APK，交给系统安装；
-// 「补丁功能」开关一键打开 / 关闭所有功能补丁（这几样本身不归开关管，关了照样能更新、能再打开）。
+// 「补丁设置 ›」进我们自己的设置页（settingsPage）：「补丁功能」一键打开 / 关闭所有功能补丁，「接收测试版」。
+// 补丁版本、检查更新、设置页本身不归「补丁功能」管，关了照样能更新、能再打开。
 //
 // apply.py 只在打包时设置了 UPDATE_URL 时，才把这个文件原样插到 App 的 app-service.js 最前面；
 // 每次打包会变的东西（更新地址、版本号、打包编号）另外写在 www/zhgc-patch.json，这里运行时去读。
 // 这样 app-service.js（压缩后快 1 MB）平时不变，增量补丁才小。
 // 服务器（server/ 里的更新容器）上有两个版本：latest.json 是正式版（main 分支），test/latest.json 是测试版
-// （test 分支），装比手机上新的、最新的那个。新旧先比版本号（VERSION），一样的话正式版比测试版新，
+// （test 分支）。设置里「接收测试版」打开才看测试版（默认关）；装比手机上新的、最新的那个。新旧先比版本号（VERSION），一样的话正式版比测试版新，
 // 再一样比打包时间：测试版改了几次、忘了改版本号，手机都照样能更新。
 //
 // 不弹窗：检查、下载进度、出错都只写在版本那一行里。最后系统会弹出「要更新此应用吗」，点安装。
@@ -107,11 +108,12 @@ var __YHKJ_UPD__ = (function () {
     });
   }
 
-  // 正式版、测试版都问一下，取编号大的
+  // 正式版（接收测试版的话还有测试版）都问一下，取最新的
   function fetchLatest(cb) {
     var got = [];
     var reached = false;
-    var left = 2;
+    var paths = betaOn() ? ["latest.json", "test/latest.json"] : ["latest.json"];
+    var left = paths.length;
     function done(d, ok) {
       if (d) got.push(d);
       if (ok) reached = true;
@@ -123,8 +125,7 @@ var __YHKJ_UPD__ = (function () {
       if (best) cb(null, best);
       else cb(reached ? "服务器上没有更新信息" : "连不上更新服务器");
     }
-    fetchJson("latest.json", done);
-    fetchJson("test/latest.json", done);
+    for (var i = 0; i < paths.length; i++) fetchJson(paths[i], done);
   }
 
   // 下载过的安装包、补丁删掉（安装包一个 37MB）：要么已经装上了，要么没装（再点检查更新会重新下）
@@ -158,6 +159,48 @@ var __YHKJ_UPD__ = (function () {
   function setPatch(on) {
     var S = sw();
     try { return S ? !!S.set(plus.android.runtimeMainActivity(), !!on) : false; } catch (e) { return false; }
+  }
+
+  // 接收测试版：只有这里（检查更新）用，存在 App 自己的存储里，默认关
+  var BETA_KEY = "zhgc_patch_beta";
+  function betaOn() {
+    try { return uni.getStorageSync(BETA_KEY) === true; } catch (e) { return false; }
+  }
+  function setBeta(on) {
+    try { uni.setStorageSync(BETA_KEY, !!on); return true; } catch (e) { return false; }
+  }
+
+  // ---- 补丁设置页（packagesMy/my/zhgcSettings/zhgcSettings，apply.py 注册路由、__definePage） ----
+  // 两行：「补丁功能：[开关]」「接收测试版：[开关]」，样式在 patch/core/settings.css。不弹窗、不写提示；没存上就拨回去
+  function settingsPage() {
+    return {
+      __name: "zhgcSettings",
+      setup: function () {
+        var V = Vue;
+        var s = V.reactive({ on: patchOn(), beta: betaOn() });
+        function change(key, save) {
+          return function (x) {
+            var on = !!(x && x.detail && x.detail.value);
+            s[key] = on;
+            if (!save(on)) setTimeout(function () { s[key] = !on; }, 0);
+          };
+        }
+        function row(label, key, save) {
+          return V.createElementVNode("view", { class: "zhgc-row" }, [
+            V.createElementVNode("view", { class: "zhgc-label" }, label),
+            V.createElementVNode("switch", { class: "zhgc-switch", checked: s[key], onChange: change(key, save) })
+          ]);
+        }
+        return function () {
+          return V.createElementVNode("view", { class: "zhgc-page" }, [
+            V.createElementVNode("view", { class: "zhgc-card" }, [
+              row("补丁功能：", "on", setPatch),
+              row("接收测试版：", "beta", setBeta)
+            ])
+          ]);
+        };
+      }
+    };
   }
 
   // ---- 增量更新 ----
@@ -300,7 +343,6 @@ var __YHKJ_UPD__ = (function () {
     mount: function (vm) {
       st.vm = vm;
       st.base = vm.versionName || "";
-      vm.zhgcOn = patchOn();
       loadInfo(function () {
         show(st.text);
         if (info !== 2) return;
@@ -309,17 +351,8 @@ var __YHKJ_UPD__ = (function () {
         check(false);
       });
     },
-    // 点「补丁功能」开关。版本行不写提示；没存上就把开关拨回去
-    toggle: function (vm, on) {
-      if (vm && vm !== st.vm) st.vm = vm;
-      on = !!on;
-      if (setPatch(on)) {
-        if (vm) vm.zhgcOn = on;
-      } else if (vm) {
-        vm.zhgcOn = on;
-        setTimeout(function () { vm.zhgcOn = !on; }, 0);
-      }
-    },
+    // 补丁设置页的组件（apply.py 插的 __definePage 调它）
+    settingsPage: settingsPage,
     // 点「检查更新」
     click: function (vm) {
       if (vm && vm !== st.vm) {

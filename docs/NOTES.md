@@ -11,7 +11,8 @@ patch/                      只放会进 App 的东西（服务器按它判断�
   core/                     核心：跟具体功能无关
     java/                   我们的 Java 类：ZhgcInjector 注入器、ZhgcSwitch 补丁开关、ZhgcDelta 增量更新
     smali/                  上面的 Java 生成的 smali（dev/make-smali.sh），apply.py 放进 App
-    about.js                「我的 → 关于」页：补丁版本、检查更新、增量更新、补丁开关
+    about.js                「我的 → 关于」页：补丁版本、检查更新、增量更新；补丁设置页
+    settings.css            补丁设置页的样式
   features/<功能>/          功能补丁，一个功能一个目录
     feature.json            名字、网页脚本、标题事件代码
     schedule/               课表（page.js 盖在教务课表页上，app_week.js 向校历要周次）
@@ -28,7 +29,7 @@ server/                     更新服务器（Docker）：自己拉代码打包�
    - 每个网页脚本自己判断是不是自己的页面（网址、标题、页面内容），不是就什么都不做。
    - 补丁开关关着，注入器就不注入。
 2. **App 网页页的标题事件**：`apply.py` 在 `packagesWebpage/webPage/webPage.js` 处理 `i.name==="title"` 的地方后面，插上功能的 `webpage_title` 代码（课表用它向校历要周次）。它跑在 App 里，能用那里压缩后的变量，能调 `uni`、`plus`。
-3. **「我的 → 关于」页**（只在设置了 `UPDATE_URL` 时）：`app-service.js` 最前面插 `core/about.js`，再改关于页的三处：版本号、「检查更新」、下面加一行「补丁功能」开关。
+3. **「我的 → 关于」页**（只在设置了 `UPDATE_URL` 时）：`app-service.js` 最前面插 `core/about.js`，再改关于页：版本号、「检查更新」、下面加一行「补丁设置 ›」；再注册我们的「补丁设置」页（见「补丁设置」）。
 4. **我们的 Java 类**（`core/java/`）放进 `MyWebViewClient` 所在的 smali 目录（classes3，离 dex 上限还远）。改了 Java 要运行 `dev/make-smali.sh`（javac → d8 → apktool 反编译）重新生成 `core/smali/`，一起提交。
 
 ## 怎么加一个功能
@@ -51,16 +52,26 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 
 现在还没有的（以后要的话再加）：每个功能自己的开关、网页和 App 之间正式的通信（现在只有课表用的 `receiveMsgFromNative` 和改标题这两个办法，见 [schedule.md](schedule.md)）。
 
-## 补丁开关
+## 补丁设置
 
-- 「我的 → 关于」里「检查更新」下面一行「补丁功能」开关，一键打开 / 关闭**所有功能补丁**：关掉以后课表页是学校原来的样子（注入器不注入），也不向校历要周次。下次进课表页生效。
-- 补丁版本、检查更新和这个开关本身不归它管：关掉了照样能更新，也能再打开。
-- 状态存在 SharedPreferences `zhgc_patch` 的 `enabled`（默认 `true`，读不到也当打开），Java 类 `com.zhgc.kebiao.ZhgcSwitch`（`patch/core/java/ZhgcSwitch.java`）：
-  - 注入器 `ZhgcInjector` 一开头调 `ZhgcSwitch.enabled(WebView)`，关着就不注入；
-  - 功能的 `webpage_title` 代码（课表的 `app_week.js`）、`about.js` 用 `plus.android.importClass("com.zhgc.kebiao.ZhgcSwitch")` 调 `enabled(Context)` / `set(Context, boolean)`（Context 用 `plus.android.runtimeMainActivity()`），出错都当开着。
-- 开关那一行是 `apply.py` 插在「关于」页「检查更新」那一行后面的（`ABOUT_ROW`）：「补丁功能：」后面紧跟着开关，靠左排在一起；切换后版本行不写提示，没存上就把开关拨回去。写法照抄 App 自己别的页面的 `createElementVNode("switch", …, null, 40, ["checked","onChange"])`，状态在 `o.zhgcOn`。
-- **以后加新的功能补丁，开始干活前都要先看这个开关。**
-- 我们的 Java 类（`patch/core/java/`）不管有没有设置 `UPDATE_URL` 都会放进 App（注入器本身就是其中之一）；改了 Java 要运行 `dev/make-smali.sh` 重新生成 `patch/core/smali/`。
+「我的 → 关于」里「检查更新」下面一行「补丁设置 ›」，点进我们自己的页面「补丁设置」，现在有两个开关：
+
+- **补丁功能**：一键打开 / 关闭**所有功能补丁**。关掉以后注入器不注入网页（课表页是学校原来的样子），功能的 `webpage_title` 代码也不干活（不向校历要周次）。下次打开网页生效。
+  - 补丁版本、检查更新、设置页本身不归它管：关掉了照样能更新，也能再打开。
+  - 状态存在 SharedPreferences `zhgc_patch` 的 `enabled`（默认 `true`，读不到也当打开），Java 类 `com.zhgc.kebiao.ZhgcSwitch`（`patch/core/java/ZhgcSwitch.java`）：注入器 `ZhgcInjector` 一开头调 `ZhgcSwitch.enabled(WebView)`；功能的 `webpage_title` 代码（课表的 `app_week.js`）、`about.js` 用 `plus.android.importClass("com.zhgc.kebiao.ZhgcSwitch")` 调 `enabled(Context)` / `set(Context, boolean)`（Context 用 `plus.android.runtimeMainActivity()`），出错都当开着。
+  - **以后加新的功能补丁，开始干活前都要先看这个开关**（注入器已经替网页脚本看过了）。
+- **接收测试版**：打开以后检查更新也看测试版（`test/latest.json`），默认关。只有 `about.js` 用，存在 App 自己的存储 `uni.setStorageSync("zhgc_patch_beta", true)`。
+- 切换后不写任何提示；没存上就把开关拨回去。
+
+设置页是怎么加进 App 的（只在设置了 `UPDATE_URL` 时，`apply.py` 的 `patch_about`）：
+
+- 路由：`app-config-service.js` 的 `__uniRoutes` 里，紧跟着关于页（`ROUTE_ANCHOR`）加一条 `packagesMy/my/zhgcSettings/zhgcSettings`，标题栏「补丁设置」。`__uniConfig.pages` 是空的，路由只看 `__uniRoutes`。
+- 页面：`app-service.js` 里紧跟着关于页的 `__definePage(…aboutApp…, H6)`（`DEFINE_ANCHOR`）注册 `__definePage(设置页, __YHKJ_UPD__.settingsPage())`。组件在 `about.js` 的 `settingsPage()`：用全局 `Vue` 的 `reactive`、`createElementVNode` 手写渲染函数，开关是 App 内置的 `switch`。
+- 样式：打开页面时 App 自己用 `<link>` 加载「页面路径.css」，`apply.py` 把 `patch/core/settings.css` 复制过去。样子照着关于页（白色圆角卡片、一行 3.5rem、细线），文字定宽（按最长的名字），开关排成一列。
+- 注意 App 的样式类：`flex` 只是 `display:flex`；`flex-vc` 是**竖排**居中、`flex-sb` 是两头分开（以前用错过 `flex-vc`）。
+- 关于页「补丁设置 ›」那一行照抄「检查更新」那一行（`ABOUT_ROW`），点了 `uni.navigateTo` 进设置页。
+
+我们的 Java 类（`patch/core/java/`）不管有没有设置 `UPDATE_URL` 都会放进 App（注入器本身就是其中之一）；改了 Java 要运行 `dev/make-smali.sh` 重新生成 `patch/core/smali/`。
 
 ## 一键更新（可选，见 server/README.md）
 
@@ -83,7 +94,7 @@ server/                     更新服务器（Docker）：自己拉代码打包�
   - 大小（5 Mbps）：只改课表页约 190 KB（0.3 秒）；改了 `about.js` / 课表的 `app_week.js` 约 1 MB；改了 smali 约 2.5 MB（classes3.dex 整个变）；完整包 37 MB（1 分钟）。apktool 每次打包都把当前时间写进文件头，所以 1000 多个文件头总是不一样，占了补丁里大约 50 KB。
 - 下载、安装用 App 自带的 `plus.downloader.createDownload(…, {filename:"_doc/update/"})` 和 `plus.runtime.install`，跟 App 自己的升级（`components/changeVersion.vue`）一样。App 有 `REQUEST_INSTALL_PACKAGES` 权限，`usesCleartextTraffic="true"`，所以服务器用 http 就行。
 - **版本号**：仓库根目录的 `VERSION`（`1.0.0` 这样）。改了 App 就加一：修 bug 加第三位，加功能加第二位。测试版显示「v1.1.0 测试版」。关于页写「补丁 v1.0.0」，网页上另外显示打包时间。
-- **新旧怎么比**：手机同时问 `latest.json` 和 `test/latest.json`，比 `[主, 次, 修订, 正式版 1 / 测试版 0, 打包编号]`，装比自己新的里面最新的。打包编号 = 打包时间 `yyyymmddHHMMSS`。所以：版本号大的优先；同一个版本号，正式版比测试版新；再一样比打包时间（测试版改了几次、忘了改版本号都能更新）。测试的时候 `test` 分支要先把版本号加一，不然装着正式版的手机不会更新到测试版（服务器首页会提醒）。`_doc/update/` 里已经装上的旧安装包（编号 ≤ 自己）打开关于页时删掉。
+- **新旧怎么比**：手机问 `latest.json`（补丁设置里打开了「接收测试版」的话还有 `test/latest.json`），比 `[主, 次, 修订, 正式版 1 / 测试版 0, 打包编号]`，装比自己新的里面最新的。打包编号 = 打包时间 `yyyymmddHHMMSS`。所以：版本号大的优先；同一个版本号，正式版比测试版新；再一样比打包时间（测试版改了几次、忘了改版本号都能更新）。测试的时候 `test` 分支要先把版本号加一，不然装着正式版的手机不会更新到测试版（服务器首页会提醒）。`_doc/update/` 里已经装上的旧安装包（编号 ≤ 自己）打开关于页时删掉。
 - 安全靠安卓的签名校验：只有同一个 `local-patch.keystore` 签的 APK 能覆盖安装。
 
 ## App 更新以后
@@ -94,7 +105,8 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 2. `apply.py` 报「出现 0 次」时，用 `build/decoded/` 里新解包出来的文件找新的插入位置，改 `apply.py` 里对应的常量：
    - **smali**（`SMALI_ANCHOR`）：`smali*/uts/sdk/modules/appWebview/MyWebViewClient.smali` 里 `onPageFinished` 开头的 `invoke-super`。
    - **webPage.js**（`WEB_ANCHOR`）：搜 `getEvaluateData(`，里面处理 `i.name==="title"` 的那段（会调 `uni.setNavigationBarTitle`）。
-   - **app-service.js**（`ABOUT_CLICK`、`ABOUT_MOUNT`、`ABOUT_ROW`）：搜 `aboutApp-version`，找关于页组件里的 `showModal`、`o.versionName=e.appWgtVersion` 和「检查更新」那一行。
+   - **app-service.js**（`ABOUT_CLICK`、`ABOUT_MOUNT`、`ABOUT_ROW`、`DEFINE_ANCHOR`）：搜 `aboutApp-version`，找关于页组件里的 `showModal`、`o.versionName=e.appWgtVersion` 和「检查更新」那一行；再搜 `__definePage("packagesMy/my/aboutApp/aboutApp"`（后面的组件变量名 `H6` 会变）。
+   - **app-config-service.js**（`ROUTE_ANCHOR`）：`__uniRoutes` 里关于页那一条。
 3. 压缩后的变量名可能变，要同步改功能的 `webpage_title` 代码（课表的 `app_week.js`，见 [schedule.md](schedule.md)「App 校历这条链路」）。
 4. `./dev/test-all.sh` 跑通（`dev/core/test-apply.py` 会拿新解包的 App 检查每个插入点），再装手机看课表「调试信息」里的 App 诊断。
 5. 改好推到 `test` 分支，服务器用新版的学校 App 再打一次测试版。手机上一键更新照样能装（签名没变，学校的版本号更大），只是要下载整个安装包。
