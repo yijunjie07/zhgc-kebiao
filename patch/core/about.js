@@ -9,7 +9,8 @@
 // （test 分支）。设置里「接收测试版」打开才看测试版（默认关）；装比手机上新的、最新的那个。新旧先比版本号（VERSION），一样的话正式版比测试版新，
 // 再一样比打包时间：测试版改了几次、忘了改版本号，手机都照样能更新。
 //
-// 不弹窗：检查、下载进度、出错都只写在版本那一行里。最后系统会弹出「要更新此应用吗」，点安装。
+// 点「检查更新」发现新版时弹一个确认框，点「更新」才下载；检查、下载进度、出错都只写在版本那一行里。
+// 最后系统会弹出「要更新此应用吗」，点安装。
 // 安全：安卓只接受同一个签名文件签的 APK 覆盖安装，服务器上的文件被换掉也装不上去。
 var __YHKJ_UPD__ = (function () {
   var INFO_FILE = "_www/zhgc-patch.json";
@@ -250,7 +251,7 @@ var __YHKJ_UPD__ = (function () {
     return "（" + (n >= 1048576 ? (n / 1048576).toFixed(n >= 10485760 ? 0 : 1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB") + "）";
   }
 
-  // install=false：只看看有没有新版；install=true：有新版就下载安装
+  // install=false：只看看有没有新版；install=true：有新版就问一下，点了「更新」才下载安装
   function check(install) {
     if (st.busy) return;
     st.busy = true;
@@ -265,10 +266,22 @@ var __YHKJ_UPD__ = (function () {
         return show(install ? "已是最新" : "");
       }
       withSha(function () {
-        if (install) return download(d);
         st.busy = false;
         show("有新版 " + (d.version || "") + sizeText(d));
+        if (install) ask(d);
       });
+    });
+  }
+
+  function ask(d) {
+    uni.showModal({
+      title: "发现新版本",
+      content: (d.version || "") + sizeText(d) + "，现在更新吗？",
+      confirmText: "更新",
+      cancelText: "取消",
+      success: function (r) {
+        if (r && r.confirm && !st.busy) download(d);
+      }
     });
   }
 
