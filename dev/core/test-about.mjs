@@ -156,10 +156,10 @@ function check(name, cond, info) {
   const { upd, log, page } = setup({ server: both(rel("1.1.0", BUILD + 100), NOTFOUND), dl: { status: 200, size: 1000 } });
   const o = page();
   upd.mount(o);
-  check("打开关于页：有新版只提示（带下载大小），不下载、不弹框", o.versionName === ME + " · 有新版 v1.1.0（1 KB）" && log.downloads.length === 0 && log.modals.length === 0, o.versionName);
+  check("打开关于页：有新版只提示（写正式版、带下载大小），不下载、不弹框", o.versionName === ME + " · 有新版 v1.1.0 正式版（1 KB）" && log.downloads.length === 0 && log.modals.length === 0, o.versionName);
   upd.click(o);
   const m = log.modals[0] || {};
-  check("点检查更新：先弹确认框「发现新版本」，写版本号和大小", log.modals.length === 1 && m.title === "发现新版本" && m.content === "v1.1.0（1 KB），现在更新吗？" && m.confirmText === "更新" && m.cancelText === "取消", m);
+  check("点检查更新：先弹确认框「发现新版本」，写版本号、正式版、大小", log.modals.length === 1 && m.title === "发现新版本" && m.content === "v1.1.0 正式版（1 KB），现在更新吗？" && m.confirmText === "更新" && m.cancelText === "取消", m);
   check("点了「更新」：下载服务器上的 APK", log.downloads[0] && log.downloads[0].url === BASE + `zhgc-kebiao-${BUILD + 100}.apk` && log.downloads[0].opts.filename === "_doc/update/", log.downloads);
   check("下载进度写在版本行里", log.shown.some((t) => t.endsWith("· 下载中 50%")), log.shown);
   check("下载完交给系统安装", log.installs[0] === `_doc/update/zhgc-kebiao-${BUILD + 100}.apk`, log.installs);
@@ -291,7 +291,7 @@ const sizes = (u) => ({ status: 200, size: u.endsWith(".zdelta") ? (u.includes("
   const o = page();
   upd.mount(o);
   check("增量：打开关于页就在后台算自己安装包的指纹", log.hashed[0] === "/data/app/com.yhkj.gcxy/base.apk", log.hashed);
-  check("增量：提示的是补丁大小", o.versionName === ME + " · 有新版 v1.1.0（78 KB）", o.versionName);
+  check("增量：提示的是补丁大小", o.versionName === ME + " · 有新版 v1.1.0 正式版（78 KB）", o.versionName);
   upd.click(o);
   check("增量：只下载补丁", log.downloads.length === 1 && log.downloads[0].url === BASE + `patches/aaaaaaaaaaaaaaaa-${BUILD + 1}.zdelta`, log.downloads.map((d) => d.url));
   check("增量：用已装的 APK + 补丁还原到 _doc/update/", JSON.stringify(log.applied[0]) === JSON.stringify(["/data/app/com.yhkj.gcxy/base.apk", `/sdcard/app/_doc/update/aaaaaaaaaaaaaaaa-${BUILD + 1}.zdelta`, `/sdcard/app/_doc/update/zhgc-kebiao-${BUILD + 1}.apk`]), log.applied);
@@ -311,7 +311,7 @@ const sizes = (u) => ({ status: 200, size: u.endsWith(".zdelta") ? (u.includes("
   const { upd, log, page } = setup({ server: both(withPatch("1.1.0", BUILD + 1, { ["c".repeat(64)]: { file: "patches/cccc-1.zdelta", size: 80000 } }), NOTFOUND), delta: { sha: SHA }, dl: sizes });
   const o = page();
   upd.mount(o);
-  check("增量：没有从自己这个版本出发的补丁 → 提示完整大小", o.versionName === ME + " · 有新版 v1.1.0（37 MB）", o.versionName);
+  check("增量：没有从自己这个版本出发的补丁 → 提示完整大小", o.versionName === ME + " · 有新版 v1.1.0 正式版（37 MB）", o.versionName);
   upd.click(o);
   check("增量：没有对应补丁 → 下载完整安装包", log.downloads.length === 1 && log.downloads[0].url.endsWith(`zhgc-kebiao-${BUILD + 1}.apk`), log.downloads.map((d) => d.url));
 }
