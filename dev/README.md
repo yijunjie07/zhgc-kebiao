@@ -31,7 +31,7 @@ python3 dev/core/test-delta.py 旧.apk 新.apk     # 再拿两个真的 APK 测�
 
 以后加功能：测试放进 `dev/<功能>/test-*.mjs` 或 `test-*.py`，`test-all.sh` 会自动跑（见 [docs/NOTES.md](../docs/NOTES.md)「怎么加一个功能」）。
 
-改了 `patch/core/java/` 里的 Java（注入器、补丁开关、增量更新）以后运行 `./dev/make-smali.sh`，重新生成 `patch/core/smali/`，一起提交。
+改了 `patch/core/java/` 里的 Java（注入器、补丁开关、增量更新、选图片、给网页的接口）以后运行 `./dev/make-smali.sh`，重新生成 `patch/core/smali/`，一起提交。
 
 更新服务器（`server/server.py`）不用 Docker 也能在本机跑，见 [server/README.md](../server/README.md) 最后一节。
 
