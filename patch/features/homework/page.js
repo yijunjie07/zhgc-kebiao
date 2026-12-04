@@ -246,6 +246,7 @@
     ".tile .ic{width:58px;height:58px;border-radius:18px;background:" + C.tile + ";display:flex;align-items:center;justify-content:center}" +
     ".tile.in .ic{background:" + C.tileOn + ";color:" + C.primary + "}" +
     ".tile .lb{font-size:13.5px;color:" + C.sub + ";white-space:nowrap}" +
+    ".tile:disabled{opacity:.38}" +
     ".badge{display:none;position:absolute;top:-6px;left:50%;margin-left:16px;width:22px;height:22px;border-radius:11px;align-items:center;justify-content:center;border:2px solid " + C.card + "}" +
     ".custom .badge{display:flex}" +
     ".badge.y{background:" + C.primary + ";color:#fff}.badge.n{background:#dfe1ea;color:" + C.sub + "}" +
@@ -427,13 +428,17 @@
     // 点按钮不要抢走正文的焦点（选区还在，键盘不收起）；输入框除外。
     // 但键盘收着时（焦点还在正文上），点按钮浏览器会把键盘叫出来：先让正文失去焦点，选区记着，要改文字时再还回去
     sr.addEventListener("pointerdown", function (e) {
+      if (e.target.closest && e.target.closest(".zh-img")) {
+        if (sr.activeElement === ui.ed && !root.hasAttribute("data-kb")) ui.ed.blur();
+        return;
+      }
       if (!e.target.closest || e.target.closest(".ed,input,.body")) return;
       if (!root.hasAttribute("data-kb") && sr.activeElement === ui.ed) ui.ed.blur();
       var b = e.target.closest("button");
       var knob = b && b.getAttribute("data-act") === "cursor";
       if (b && !b.disabled && !knob) {
-        press(b);
-        haptic(b.classList.contains("send") ? "medium" : "tap");
+        press(b); // 点按钮不震（fluxdo 也不震，只有长按、光标、选择这些才震）
+        longStart(e, b);
       }
       if (knob) swipeStart(e, b);
       else cardDragStart(e);
@@ -443,9 +448,11 @@
     sr.addEventListener("pointermove", function (e) {
       swipeMove(e);
       cardDragMove(e);
+      longMove(e);
     });
     sr.addEventListener("mousedown", function (e) {
-      if (e.target.closest && !e.target.closest(".ed,input")) e.preventDefault();
+      if (!e.target.closest) return;
+      if (e.target.closest(".zh-img") || !e.target.closest(".ed,input")) e.preventDefault();
     });
     sr.addEventListener("click", onClick);
     ui.ed.addEventListener("input", function () {
@@ -654,11 +661,44 @@
   function unpress(e) {
     swipeEnd(e);
     cardDragEnd(e);
+    longEnd();
     var b = pressedBtn;
     if (!b) return;
     pressedBtn = null;
     // 点得太快也让人看到按下去了（至少 90ms）
     setTimeout(function () { b.classList.remove("pressed"); }, Math.max(0, 90 - (Date.now() - pressedAt)));
+  }
+
+  // ---- 长按（500ms 不动）：面板里的格子进入自定义；常用按钮显示名字。都带长按那种震动，之后的点击不算 ----
+  var lp = null, longFired = false;
+  function longStart(e, b) {
+    longFired = false;
+    var tile = b.classList.contains("tile") && !customizing && !searching;
+    var q = b.parentNode === ui.qs;
+    if (!tile && !q) return;
+    lp = { id: e.pointerId, x: e.clientX, y: e.clientY, b: b, t: setTimeout(function () {
+      if (!lp) return;
+      longFired = true;
+      haptic("long");
+      unpressNow();
+      if (tile) {
+        customizing = true;
+        drawPanel();
+      } else {
+        var t = BY[b.getAttribute("data-tool")];
+        if (t) showHint(b, t.lb, 1500);
+      }
+      lp = null;
+    }, 500) };
+  }
+  function longMove(e) {
+    if (!lp || e.pointerId !== lp.id) return;
+    if (Math.abs(e.clientX - lp.x) > 8 || Math.abs(e.clientY - lp.y) > 8) longEnd();
+  }
+  function longEnd() {
+    if (!lp) return;
+    clearTimeout(lp.t);
+    lp = null;
   }
 
   // 光标钮（照 fluxdo 的光标滑钮）：按住左右滑移动光标——过了 8px 才算拖（起步震一下），之后每 12px 走一个字、震一下；
@@ -805,7 +845,6 @@
     ui.card.classList.remove("drag");
     if (!d.active) {
       if (d.handle && e && e.type === "pointerup") {
-        haptic("tick");
         if (panelOpen) closePanel();
         else openPanel();
       }
@@ -816,7 +855,6 @@
     var open = v < -240 || (v <= 240 && d.p > (d.open0 ? 0.84 : 0.16));
     var card = ui.card;
     var target = open ? d.he : d.hc;
-    if (open !== d.open0) haptic("tick");
     card.style.transition = "height " + (open ? 280 : 200) + "ms " + EO;
     ui.pbody.style.transition = "opacity .2s";
     card.style.height = target + "px";
@@ -906,6 +944,7 @@
         else if (t.block) on = String(document.queryCommandValue("formatBlock") || "").toLowerCase() === t.block;
       } catch (e) {}
       b.classList.toggle("on", !!on);
+      b.disabled = !canDo(t.id);
     });
   }
 
@@ -917,9 +956,20 @@
     drawState();
   }
 
+  function active(t) {
+    var s2 = sel();
+    if (!s2 || !s2.rangeCount || !ui.ed.contains(s2.anchorNode)) return false;
+    try {
+      if (t.st) return document.queryCommandState(t.st);
+      if (t.block) return String(document.queryCommandValue("formatBlock") || "").toLowerCase() === t.block;
+    } catch (e) {}
+    return false;
+  }
   function tileHtml(t) {
     var inQ = quick.indexOf(t.id) >= 0;
-    return '<button class="tile' + (customizing && inQ ? " in" : "") + '" data-tool="' + t.id + '"><span class="ic">' + ico(t.id) + "</span>" +
+    var on = customizing ? inQ : active(t);
+    var off = !customizing && !canDo(t.id);
+    return '<button class="tile' + (on ? " in" : "") + '" data-tool="' + t.id + '"' + (off ? " disabled" : "") + '><span class="ic">' + ico(t.id) + "</span>" +
       '<span class="lb">' + t.lb + "</span>" +
       '<span class="badge ' + (inQ ? "y" : "n") + '">' + ico(inQ ? "check" : "plus", 14) + "</span></button>";
   }
@@ -1014,11 +1064,14 @@
     var b = e.target.closest && e.target.closest("[data-act],[data-tool]");
     if (!b || !root) return;
     if (dragSuppress) return; // 刚才是在卡片上拖（展开 / 收起），不是点
+    if (longFired) {
+      longFired = false; // 刚才是长按
+      return;
+    }
     var act = b.getAttribute("data-act");
     var tool = b.getAttribute("data-tool");
     if (tool && b.classList.contains("tile")) {
       if (customizing) {
-        haptic("tick");
         var i = quick.indexOf(tool);
         if (i >= 0) quick.splice(i, 1);
         else quick.push(tool);
@@ -1291,7 +1344,6 @@
     ui.layer = lay;
     var range2 = lay.querySelector("input[type=range]");
     range2.addEventListener("input", function () {
-      if (+range2.value !== batch.q) haptic("tick");
       batch.q = +range2.value;
       drawConfirm();
       estimate();
@@ -1516,6 +1568,7 @@
       cv.addEventListener("pointerup", up);
       cv.addEventListener("pointercancel", up);
       undoBtn.addEventListener("click", function () {
+        haptic("tick");
         strokes.pop();
         painted = {};
         g.putImageData(orig, 0, 0);

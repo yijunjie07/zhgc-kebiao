@@ -31,11 +31,13 @@ public final class ZhgcBridge {
         }
     }
 
-    /** tick：最轻（选择、光标走一格）；tap：轻（点按钮）；medium：中（发送）；heavy：重。 */
+    /** tick：最轻（选择、光标走一格）；tap：轻；medium：中；heavy：重；long：长按（跟系统长按一样）。 */
     @JavascriptInterface
     public void haptic(String type) {
         final int c;
-        if ("tick".equals(type)) {
+        if ("long".equals(type)) {
+            c = HapticFeedbackConstants.LONG_PRESS;
+        } else if ("tick".equals(type)) {
             c = HapticFeedbackConstants.CLOCK_TICK;
         } else if ("medium".equals(type)) {
             c = HapticFeedbackConstants.KEYBOARD_TAP;

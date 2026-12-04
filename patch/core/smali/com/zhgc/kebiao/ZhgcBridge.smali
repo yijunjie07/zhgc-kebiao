@@ -63,7 +63,7 @@
     .end annotation
 
     .line 38
-    const-string v0, "tick"
+    const-string v0, "long"
 
     invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
 
@@ -71,13 +71,13 @@
 
     if-eqz v0, :cond_0
 
-    const/4 p1, 0x4
+    const/4 p1, 0x0
 
     goto :goto_0
 
     .line 40
     :cond_0
-    const-string v0, "medium"
+    const-string v0, "tick"
 
     invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
 
@@ -85,28 +85,42 @@
 
     if-eqz v0, :cond_1
 
-    const/4 p1, 0x3
+    const/4 p1, 0x4
 
     goto :goto_0
 
     .line 42
     :cond_1
+    const-string v0, "medium"
+
+    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_2
+
+    const/4 p1, 0x3
+
+    goto :goto_0
+
+    .line 44
+    :cond_2
     const-string v0, "heavy"
 
     invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
 
     move-result p1
 
-    if-eqz p1, :cond_2
+    if-eqz p1, :cond_3
 
     const/4 p1, 0x6
 
     goto :goto_0
 
-    :cond_2
+    :cond_3
     const/4 p1, 0x1
 
-    .line 48
+    .line 50
     :goto_0
     :try_start_0
     iget-object v0, p0, Lcom/zhgc/kebiao/ZhgcBridge;->view:Landroid/webkit/WebView;

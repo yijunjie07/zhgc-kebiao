@@ -43,7 +43,7 @@
         }
     .end annotation
 
-    .line 48
+    .line 50
     iput p2, p0, Lcom/zhgc/kebiao/ZhgcBridge$1;->val$c:I
 
     iput-object p1, p0, Lcom/zhgc/kebiao/ZhgcBridge$1;->this$0:Lcom/zhgc/kebiao/ZhgcBridge;
@@ -58,7 +58,7 @@
 .method public run()V
     .locals 3
 
-    .line 52
+    .line 54
     :try_start_0
     iget-object v0, p0, Lcom/zhgc/kebiao/ZhgcBridge$1;->this$0:Lcom/zhgc/kebiao/ZhgcBridge;
 

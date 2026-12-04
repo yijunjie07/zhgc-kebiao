@@ -280,7 +280,15 @@ try {
   };
   await tapAt('[data-tool="italic"]');
   await tapAt('[data-tool="italic"]');
-  check("点工具按钮：每点一下都轻震（tap）", JSON.stringify(await js("window.__hap")) === '["tap","tap"]', await js("window.__hap"));
+  check("点工具按钮：不震（照 fluxdo，只有长按、光标、选择才震）", JSON.stringify(await js("window.__hap")) === "[]", await js("window.__hap"));
+  // 长按常用按钮：冒出名字，长按那种震动
+  const qb = await js(`(() => { const e = ${SR}.querySelector('.qs [data-tool="heading"]').getBoundingClientRect(); return [e.left + e.width / 2, e.top + e.height / 2]; })()`);
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x: qb[0], y: qb[1], button: "left", clickCount: 1 });
+  await sleep(650);
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: qb[0], y: qb[1], button: "left", clickCount: 1 });
+  await sleep(100);
+  check("长按常用按钮：冒出它的名字，长按震动，不会当成点击", (await js(`(${SR}.querySelector(".hint") || {}).textContent`)) === "标题" &&
+    JSON.stringify(await js("window.__hap")) === '["long"]' && !/<h3>/.test((await st()).html), { hint: await js(`(${SR}.querySelector(".hint") || {}).textContent`), hap: await js("window.__hap") });
 
   // ---- 编辑菜单：不能用的灰掉 ----
   await js(`(() => { const s = ${SR}.getSelection(); s.selectAllChildren(${ED}); s.collapseToEnd(); })()`);
@@ -341,6 +349,16 @@ try {
   check("学校编辑器的功能都有（颜色、字号、对齐、表格、分隔线、清除格式、去掉链接、恢复…）",
     ["颜色", "字号", "左对齐", "居中", "右对齐", "表格", "分隔线", "清除格式", "去掉链接", "恢复", "下划线", "删除线", "有序列表", "上标", "下标"].every((t) => tiles.includes(t)), tiles);
   await shot("3-panel");
+  // 长按格子：进入自定义（长按震动）
+  await js(`window.__hap = []`);
+  const tl = await js(`(() => { const c = ${SR}.querySelector('.pbody .tile[data-tool="hr"] .ic'); c.scrollIntoView({ block: "center" }); const e = c.getBoundingClientRect(); return [e.left + e.width / 2, e.top + e.height / 2]; })()`);
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x: tl[0], y: tl[1], button: "left", clickCount: 1 });
+  await sleep(650);
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: tl[0], y: tl[1], button: "left", clickCount: 1 });
+  await sleep(150);
+  check("长按格子：进入自定义，长按震动，没有插入分隔线", (await js(`${SR}.querySelector(".card").classList.contains("custom")`)) &&
+    JSON.stringify(await js("window.__hap")) === '["long"]' && !/<hr>/.test((await st()).html), await js("window.__hap"));
+  await tap('[data-act="done"]');
   await tap('[data-act="customize"]');
   await shot("4-customize");
   await tap('.pbody .tile[data-tool="bold"]');
@@ -405,9 +423,13 @@ try {
   await shot("2b-done");
 
   // ---- 删一张、提交 ----
-  await js(`${ED}.querySelector(".zh-img .px").click()`);
+  await js(`${SR}.activeElement && ${SR}.activeElement.blur()`);
+  const px = await js(`(() => { const e = ${ED}.querySelector(".zh-img .px").getBoundingClientRect(); return [e.left + e.width / 2, e.top + e.height / 2]; })()`);
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x: px[0], y: px[1], button: "left", clickCount: 1 });
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: px[0], y: px[1], button: "left", clickCount: 1 });
+  await sleep(150);
   s = await st();
-  check("点图片上的 ×：删掉", s && s.imgs.length === 2, s && s.imgs);
+  check("点图片上的 ×：删掉，正文没有拿到焦点（不弹键盘）", s && s.imgs.length === 2 && !(await js(`${SR}.activeElement === ${ED}`)), s && s.imgs);
   check("草稿存下来了（没交的内容）", await until(`!!localStorage.getItem("zhgc_hw_draft:A1")`, 3000));
   await tap(".send");
   await sleep(100);
