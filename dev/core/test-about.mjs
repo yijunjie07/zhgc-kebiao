@@ -13,19 +13,24 @@ const SRC = fs.readFileSync(path.join(ROOT, "patch/core/about.js"), "utf8");
 // mine: 手机上装的包 {semver, pre}；server: latest.json / test/latest.json 的返回（函数可以按地址分开）
 // dl: 下载结果 {status, size, hold: 不回调（还在下载）}，写成函数可以按地址分开；install: "ok" | "fail"
 // delta: 增量更新用的 Java 类 {sha: 已装 APK 的指纹, statuses: 还原时 status() 依次返回的值, missing: 拿不到这个类}
-// sw: 补丁开关 {on: 现在开没开, failSet: 存不上}；beta: 设置里「接收测试版」开没开（下面大部分情况都开着）
+// sw: 补丁开关 {on: 现在开没开, failSet: 存不上, dev: 网页调试开没开, noDev: 旧的包，没有网页调试}；beta: 设置里「接收测试版」开没开（下面大部分情况都开着）
 // answer: 「发现新版本」确认框点哪个："confirm"（更新，默认）| "cancel"
 function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files = [], delta = null, sw = null, beta = true, answer = "confirm" }) {
   const semver = mine.semver || "1.0.0";
   // 跟 patch/apply.py 写的 www/zhgc-patch.json 一样（mine.noInfo：读不到这个文件）
   const infoJson = JSON.stringify({ url: BASE, build: BUILD, semver, pre: !!mine.pre, ver: "v" + semver + (mine.pre ? " 测试版" : "") });
   const src = SRC;
-  const log = { requests: [], downloads: [], installs: [], removed: [], shown: [], hashed: [], applied: [], sets: [], modals: [] };
+  const log = { requests: [], downloads: [], installs: [], removed: [], shown: [], hashed: [], applied: [], sets: [], modals: [], devSets: [] };
   let swOn = sw ? sw.on !== false : true;
+  let devOn = !!(sw && sw.dev);
   const Switch = {
     enabled: () => swOn,
     set: (ctx, on) => { log.sets.push(on); if (sw.failSet) return false; swOn = on; return true; },
   };
+  if (!(sw && sw.noDev)) {
+    Switch.devtools = () => devOn;
+    Switch.setDevtools = (ctx, on) => { log.devSets.push(on); devOn = on; return true; };
+  }
   const statuses = delta && delta.statuses ? delta.statuses.slice() : ["ok"];
   let hashedSha = "";
   const Delta = {
@@ -123,11 +128,22 @@ function renderSettings(upd) {
     (function walk(n) {
       if (!n || typeof n !== "object") return;
       if (n.props && n.props.class === "zhgc-row") rows[n.children[0].children] = n.children[1];
+      if (n.props && n.props.class === "zhgc-ver") draw.ver = n;
       (Array.isArray(n.children) ? n.children : []).forEach(walk);
     })(render());
     return rows;
   };
   return draw;
+}
+// 连点设置页最下面的版本号 n 次，每下间隔 gap 毫秒（假的时钟，一直往前走）
+let fakeNow = Date.now();
+function tapVer(draw, n, gap = 100) {
+  const real = Date.now;
+  for (let k = 0; k < n; k++) {
+    fakeNow += gap;
+    Date.now = () => fakeNow;
+    try { draw(); draw.ver.props.onClick(); } finally { Date.now = real; }
+  }
 }
 
 // 服务器上的版本信息
@@ -376,6 +392,35 @@ const sizes = (u) => ({ status: 200, size: u.endsWith(".zdelta") ? (u.includes("
   check("设置页：打开接收测试版 → 存下来", storage.zhgc_patch_beta === true && draw()["接收测试版："].props.checked === true, storage);
   upd.click(o);
   check("打开以后：检查更新也问测试版，装上测试版", log.requests.some((u) => u.includes("/test/latest.json")) && log.downloads[0] && log.downloads[0].url.includes("/test/"), log.requests);
+}
+// ---- 网页调试（藏着的）----
+{
+  const { upd, log, storage } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), sw: { on: true } });
+  const draw = renderSettings(upd);
+  draw();
+  check("设置页最下面是补丁版本号", draw.ver && draw.ver.children === "补丁 v1.0.0", draw.ver && draw.ver.children);
+  tapVer(draw, 6);
+  check("连点 6 次：还没有「网页调试」", !("网页调试：" in draw()));
+  tapVer(draw, 6, 2000);
+  check("点得太慢（间隔 2 秒）不算", !("网页调试：" in draw()));
+  tapVer(draw, 7);
+  let rows = draw();
+  check("连点 7 次：多出「网页调试：」开关，默认关", JSON.stringify(Object.keys(rows)) === JSON.stringify(["补丁功能：", "接收测试版：", "网页调试："]) && rows["网页调试："].props.checked === false, Object.keys(rows));
+  check("记住了，下次进来还显示", storage.zhgc_patch_dev_shown === true, storage);
+  rows["网页调试："].props.onChange({ detail: { value: true } });
+  check("打开网页调试 → 存下来（ZhgcSwitch.setDevtools）", JSON.stringify(log.devSets) === "[true]" && draw()["网页调试："].props.checked === true, log.devSets);
+  const draw2 = renderSettings(upd);
+  check("重新进设置页：显示着、开着", draw2()["网页调试："] && draw2()["网页调试："].props.checked === true);
+}
+{
+  const { upd } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), sw: { on: true, dev: true } });
+  check("网页调试开着（以前打开过）：不用点就显示", renderSettings(upd)()["网页调试："].props.checked === true);
+}
+{
+  const { upd } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), sw: { on: true, noDev: true } });
+  const draw = renderSettings(upd);
+  tapVer(draw, 8);
+  check("旧的包（开关类没有网页调试）：点多少次都不出现", !("网页调试：" in draw()));
 }
 {
   const { upd, log, page } = setup({ server: both(rel("1.2.0", BUILD + 1), NOTFOUND), sw: { on: false } });

@@ -7,3 +7,5 @@
 .zhgc-row + .zhgc-row { border-top: .0625rem solid #F2F5F5; }
 .zhgc-label { flex: none; width: 6.25em; white-space: nowrap; font-weight: 500; font-size: 1rem; color: #333; line-height: 1; }
 .zhgc-switch { transform: scale(.7); transform-origin: left center; margin-left: 4px; }
+/* 最下面的补丁版本号（连点 7 次出现「网页调试」），留大一点的点击区域 */
+.zhgc-ver { padding: 1.25rem 0; text-align: center; font-size: .75rem; color: #B0B3B8; }

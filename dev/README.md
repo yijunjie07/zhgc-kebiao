@@ -15,6 +15,9 @@ dev/
     preview.html     手机大小的预览 + 场景按钮
     shot.mjs         无头 Chrome 模拟手机：截图、自动操作
     test-app-week.mjs  课表的 app_week.js：向校历要本周
+  homework/          交作业
+    mock.html        假的智慧学习「提交作业结果」页（只模拟 page.js 用到的组件和登录凭证）
+    test-homework.mjs  无头 Chrome + 假的上传接口：选图、上传进度、失败重试、提交、读回以前的内容
 ```
 
 需要 Node.js 22 以上（用到内置的 `WebSocket`）和 Google Chrome；`test-delta.py`、`make-smali.sh` 还要 JDK、Android SDK（build-tools、platforms）和 apktool。

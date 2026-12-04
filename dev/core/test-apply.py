@@ -88,6 +88,17 @@ try:
     ct = read(client)
     check("onPageFinished 里调 ZhgcInjector.inject 一次，没有旧的 SchedulePatch",
           ct.count(ap.SMALI_CALL) == 1 and "SchedulePatch" not in ct and ct.index(ap.SMALI_ANCHOR) < ct.index(ap.SMALI_CALL))
+    chrome = os.path.join(os.path.dirname(client), "MyWebChromeClient.smali")
+    files.append(rel(chrome))
+    files.append("AndroidManifest.xml")
+    cht = read(chrome)
+    m = cht.index(ap.CHOOSER_METHOD)
+    body = cht[m:cht.index(".end method", m)]
+    check("网页选文件：onShowFileChooser 开头先问 ZhgcPicker 一次（在 App 自己的代码前面）",
+          cht.count(ap.CHOOSER_CALL) == 1 and ap.CHOOSER_CALL in body and body.index(ap.CHOOSER_CALL) < body.index('const-string v0, "webView"'))
+    mf = read(os.path.join(root, "AndroidManifest.xml"))
+    check("AndroidManifest.xml 登记了相册多选的 ZhgcPickActivity 一次（不导出）",
+          mf.count(ap.PICK_ACTIVITY) == 1 and 'android:exported="false"' in ap.PICK_ACTIVITY and mf.index(ap.PICK_ACTIVITY) < mf.index("</application>"))
     inj = read(os.path.join(smali_root, "com", "zhgc", "kebiao", "ZhgcInjector.smali"))
     check("注入器读的就是 pages.js", f'"{ap.PAGES_ASSET.replace(os.sep, "/").replace("assets/", "", 1)}"' in inj)
 

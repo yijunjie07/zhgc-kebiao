@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>编辑</title>
+</head>
+<body style="margin:0;font-family:sans-serif">
+<!-- 假的智慧学习「提交作业结果」页（#/mobEditor），只模拟交作业的 page.js 用到的东西（见 test-homework.mjs）：
+     .mob-editor-box 上的 __vue__、组件里的 editType / tchTeachingActivityType / isSave / content / btnLoading /
+     commonality / saveEditor() / $publicSingleFile() / $watch / $nextTick，登录凭证在 cookie 里。
+     参数：type=别的编辑用途  atype=PREVIEW 等  save=1（按钮是「保存」）  fail=1（提交失败）  old=以前的内容（HTML） -->
+<div id="app"><div class="mob-editor-box">
+  <p style="font-size:18px;padding:16px">提交作业结果（学校原来的页面）</p>
+  <div class="vue-html5-editor" style="padding:16px;color:#c9c9c9">请输入正文…</div>
+</div></div>
+<script>
+  var q = new URLSearchParams(location.search);
+  var el = document.querySelector(".mob-editor-box");
+  var watchers = [];
+  var content = "";
+  var root = { $children: [] };
+  var vm = {
+    $el: el, $root: root, $children: [],
+    editType: q.get("type") || "activity",
+    tchTeachingActivityType: q.get("atype") || "HOMEWORK",
+    isSave: q.get("save") === "1",
+    btnLoading: false,
+    commonality: { stuPreviewActivity: { tchTeachingActivityName: "学唱《立春》", tchTeachingActivityCode: "A1", submitState: "NOT_SUBMITTED" } },
+    $cookieIsolation: "_yh_integration_stu",
+    $cookieCas: "_yh_integration_cas",
+    $publicSingleFile: function () { return location.origin + "/file-server/fileUpload/publicSingleFile"; },
+    activityTitleStr: function () { return "作业"; },
+    $watch: function (k, fn) { watchers.push(fn); return function () { watchers = watchers.filter(function (f) { return f !== fn; }); }; },
+    $nextTick: function (fn) { setTimeout(fn, 0); },
+    saveEditor: function () {
+      window.__saved.push(this.content);
+      vm.btnLoading = true;
+      setTimeout(function () {
+        vm.btnLoading = false;
+        if (q.get("fail") !== "1") history.back(); // 学校的：提交成功 → 返回上一页
+      }, 300);
+    }
+  };
+  Object.defineProperty(vm, "content", {
+    get: function () { return content; },
+    set: function (v) { content = v; watchers.forEach(function (f) { f(v); }); }
+  });
+  root.$children.push({ $children: [vm] });
+  el.__vue__ = { $root: root };
+  window.__vm = vm;
+  window.__saved = [];
+  document.cookie = "_yh_integration_cas_AccessToken=tok-123; path=/";
+  if (q.get("old")) setTimeout(function () { vm.content = q.get("old"); }, 200); // 学校异步读回以前的内容
+</script>
+</body>
+</html>
