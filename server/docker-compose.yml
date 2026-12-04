@@ -1,0 +1,16 @@
+# 在服务器上：cp .env.example .env，改好 .env，把签名文件放到 data/，然后 docker compose up -d
+services:
+  zhgc-update:
+    build:
+      context: .
+      args:
+        DEBIAN_MIRROR: ${DEBIAN_MIRROR:-}
+        APKTOOL_URL: ${APKTOOL_URL:-https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar}
+    image: zhgc-update
+    container_name: zhgc-update
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./data:/data
+    env_file: .env

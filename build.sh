@@ -7,8 +7,19 @@
 # 可以用环境变量改：
 #   KEYSTORE / KS_ALIAS / KS_PASS  签名文件（默认 ./local-patch.keystore，没有就生成一个）
 #   BUILD_TOOLS                    Android build-tools 目录（默认找 Android SDK 里最新的）
+#
+# 一键更新（可选）：设置了 UPDATE_URL（环境变量或 local.conf），打出来的 App 在「我的 → 关于 → 检查更新」
+# 能从这个地址拉新版，同时生成 dist/latest.json。平时由服务器上的更新容器自动打包，见 server/README.md
 set -euo pipefail
 cd "$(dirname "$0")"
+
+CONF="${ZHGC_CONF:-local.conf}"
+UPDATE_URL="${UPDATE_URL:-}"
+if [ -f "$CONF" ]; then case "$CONF" in /*) . "$CONF" ;; *) . "./$CONF" ;; esac; fi
+# 补丁编号：打包时间，越新越大；手机上比这个数决定要不要更新
+export UPDATE_URL
+export PATCH_BUILD="$(date +%Y%m%d%H%M)"
+export PATCH_VER="$(date '+%m-%d %H:%M')${PATCH_LABEL:+ $PATCH_LABEL}"
 
 BASE_APK="${1:-base.apk}"
 KEYSTORE="${KEYSTORE:-local-patch.keystore}"
@@ -21,9 +32,9 @@ if [ -z "${BUILD_TOOLS:-}" ]; then
   BUILD_TOOLS="$(ls -d "$SDK"/build-tools/* 2>/dev/null | sort -V | tail -1 || true)"
 fi
 
-[ -f "$BASE_APK" ] || { echo "找不到原版安装包：$BASE_APK（见 README「准备原版 APK」）"; exit 1; }
+[ -f "$BASE_APK" ] || { echo "找不到原版安装包：${BASE_APK}（见 README「准备原版 APK」）"; exit 1; }
 for tool in apktool python3 keytool; do
-  command -v "$tool" >/dev/null || { echo "缺少 $tool（见 README「需要的工具」）"; exit 1; }
+  command -v "$tool" >/dev/null || { echo "缺少 ${tool}（见 README「需要的工具」）"; exit 1; }
 done
 [ -n "$BUILD_TOOLS" ] && [ -x "$BUILD_TOOLS/zipalign" ] || { echo "找不到 Android build-tools，设置 BUILD_TOOLS 或 ANDROID_HOME"; exit 1; }
 
@@ -63,6 +74,15 @@ mkdir -p dist
   --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" --out "$OUT" build/aligned.apk
 "$BUILD_TOOLS/apksigner" verify "$OUT"
 rm -f build/unsigned.apk build/aligned.apk "$OUT.idsig"
+
+# 一键更新的版本信息：跟 APK 一起传到服务器
+rm -f dist/latest.json
+if [ -n "$UPDATE_URL" ]; then
+  COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo "?")"
+  git diff --quiet HEAD -- 2>/dev/null || COMMIT="$COMMIT+改动"
+  python3 patch/release_info.py "$OUT" dist/latest.json "$COMMIT"
+  echo "一键更新：补丁 ${PATCH_VER}（${PATCH_BUILD}），更新地址 ${UPDATE_URL}"
+fi
 
 ls -lh "$OUT"
 echo "完成：$OUT"

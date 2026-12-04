@@ -55,6 +55,9 @@ node dev/shot.mjs 'now=2026-12-03T14:20&app=14' /tmp/kb click:#ykb-wk-next text:
 
 ```bash
 node dev/test-webpage-week.mjs   # patch/webpage_week.js：地址、签名、各种返回、算周次
+node dev/test-app-update.mjs     # patch/app_update.js：检查、下载进度、安装、出错、清旧安装包
 ```
+
+更新服务器（`server/server.py`）不用 Docker 也能在本机跑，见 [server/README.md](../server/README.md) 最后一节。
 
 `kb-2025-12.json` 里的 `rqazcList` 格式是猜的（`{rq, zc, xqj}`），学校实际返回的是空列表。

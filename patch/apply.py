@@ -3,14 +3,18 @@
 
 用法：python3 patch/apply.py build/apktool_out
 
-做三件事（重复执行没关系，已经打过的会先去掉再重打）：
+做这几件事（重复执行没关系，已经打过的会先去掉再重打）：
   1. assets/schedule_beautify.js        课表页面（复制 patch/schedule_beautify.js）
   2. smali*/.../SchedulePatch.smali     注入器；并在 MyWebViewClient.onPageFinished 里调用它
   3. packagesWebpage/webPage/webPage.js 网页标题事件后面插 patch/webpage_week.js（向校历要本周）
+  4. app-service.js                     一键更新（只在设置了环境变量 UPDATE_URL 时）：
+                                        最前面插 patch/app_update.js，「关于」页的版本行和「检查更新」接上它
+                                        （PATCH_BUILD / PATCH_VER 是这次打包的补丁编号和显示用的版本，build.sh 会设置）
 
 找不到插入位置（一般是 App 更新了）就报错退出，见 docs/NOTES.md「App 更新以后」。
 """
 import glob
+import json
 import os
 import re
 import shutil
@@ -27,6 +31,14 @@ SMALI_CALL = ("\n    invoke-static {p1, p2}, Luts/sdk/modules/appWebview/Schedul
 WEB_ANCHOR = 'i.name==="title"&&(uni.setNavigationBarTitle({title:i.data}),this.title=i.data'
 WEB_START = "/*YHKJ-WEEK-START*/"
 WEB_END = "/*YHKJ-WEEK-END*/"
+
+# 「我的 → 关于」页（packagesMy/my/aboutApp）：点「检查更新」、打开页面时设置版本号
+ABOUT_CLICK = 'showModal:()=>{n.value.open("about")}'
+ABOUT_CLICK_NEW = 'showModal:()=>{typeof __YHKJ_UPD__!=="undefined"?__YHKJ_UPD__.click(o):n.value.open("about")}'
+ABOUT_MOUNT = 'o.versionName=e.appWgtVersion,'
+ABOUT_MOUNT_NEW = 'o.versionName=e.appWgtVersion,typeof __YHKJ_UPD__!=="undefined"&&__YHKJ_UPD__.mount(o),'
+UPD_START = "/*YHKJ-UPD-START*/"
+UPD_END = "/*YHKJ-UPD-END*/\n"
 
 
 def fail(msg):
@@ -91,6 +103,43 @@ def patch_webpage(root):
     print("  ✓ " + os.path.relpath(path, root) + "（标题事件后向校历要本周）")
 
 
+def patch_app_update(root):
+    hits = glob.glob(os.path.join(root, "assets", "apps", "*", "www", "app-service.js"))
+    if len(hits) != 1:
+        fail(f"找到 {len(hits)} 个 app-service.js（应该正好 1 个）")
+    path = hits[0]
+    text = read(path)
+    # 先去掉以前打过的
+    text = re.sub(re.escape(UPD_START) + r".*?" + re.escape(UPD_END), "", text, flags=re.S)
+    text = text.replace(ABOUT_CLICK_NEW, ABOUT_CLICK).replace(ABOUT_MOUNT_NEW, ABOUT_MOUNT)
+
+    url = os.environ.get("UPDATE_URL", "").strip()
+    if not url:
+        write(path, text)
+        print("  - 没设置 UPDATE_URL，不加一键更新（见 local.conf.example）")
+        return
+    if not url.endswith("/"):
+        url += "/"
+    if not re.match(r"^https?://[A-Za-z0-9.\-]+(:\d+)?/[A-Za-z0-9._~/\-]*$", url):
+        fail(f"UPDATE_URL 不对：{url}（要像 http://1.2.3.4:8090/ 这样）")
+    build = os.environ.get("PATCH_BUILD", "").strip()
+    if not build.isdigit():
+        fail("没有 PATCH_BUILD（补丁编号，build.sh 会按打包时间设置）")
+    ver = os.environ.get("PATCH_VER", "").strip() or build
+    for anchor in (ABOUT_CLICK, ABOUT_MOUNT):
+        if text.count(anchor) != 1:
+            fail(f"app-service.js 里「关于」页的 {anchor} 出现 {text.count(anchor)} 次（应该 1 次）")
+
+    src = read(os.path.join(HERE, "app_update.js"))
+    for key, val in (("@@UPDATE_URL@@", url), ("@@PATCH_BUILD@@", build), ("@@PATCH_VER@@", ver)):
+        if src.count(key) != 1:
+            fail(f"app_update.js 里的 {key} 出现 {src.count(key)} 次（应该 1 次）")
+        src = src.replace(key, json.dumps(val, ensure_ascii=False)[1:-1])
+    text = text.replace(ABOUT_CLICK, ABOUT_CLICK_NEW).replace(ABOUT_MOUNT, ABOUT_MOUNT_NEW)
+    write(path, UPD_START + src.rstrip() + "\n" + UPD_END + text)
+    print("  ✓ " + os.path.relpath(path, root) + f"（一键更新：{url}，补丁 {ver}）")
+
+
 def main():
     if len(sys.argv) != 2 or not os.path.isfile(os.path.join(sys.argv[1], "apktool.yml")):
         sys.exit("用法：python3 patch/apply.py <apktool 解包目录>")
@@ -100,6 +149,7 @@ def main():
     patch_assets(root)
     patch_smali(root)
     patch_webpage(root)
+    patch_app_update(root)
 
 
 if __name__ == "__main__":

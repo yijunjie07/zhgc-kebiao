@@ -57,6 +57,19 @@ App 的日历接口能拿到周次，但要按这个顺序：
   - 消息会进 `javascript:` 地址，所以不能有 `'` `"` `\` `%` `#` 和换行。
 - App 只在**网页标题变化**（`onReceivedTitle`）而且标题里有「课表」时才会去要周次、发消息。注入时机比标题晚，第一次的消息可能丢，所以：App 那边会在 0.8/2.5/5/9 秒各发一次；网页这边如果今天还没收到，会在标题末尾加或去掉一个零宽字符（U+200B），让 App 再发一次（`requestWeekFromApp`）。
 
+## 一键更新（可选，见 server/README.md）
+
+- 服务器上的容器（`server/server.py`）每 3 分钟 `git ls-remote` 看一次仓库：`main` → 正式版（`www/latest.json`），`test` → 测试版（`www/test/latest.json`，版本后面带「测试版」，`apk` 写成 `test/…`）。打包就是在容器里跑仓库的 `build.sh`，环境变量传 `UPDATE_URL`（= `PUBLIC_URL`）、签名文件、`PATCH_LABEL`。`test` 跟 `main` 是同一个提交（已经合并）时撤下测试版。
+- 只在 `PUBLIC_URL` 的路径下面提供文件，路径就是访问口令。
+
+- `local.conf` 里有 `UPDATE_URL` 时，`apply.py` 把 `patch/app_update.js` 插到 `app-service.js` 最前面（`/*YHKJ-UPD-START*/…END*/`），定义全局的 `__YHKJ_UPD__`，再改「我的 → 关于」页（`packagesMy/my/aboutApp`，组件里的响应式对象叫 `o`）两处：
+  - `showModal:()=>{n.value.open("about")}`（点「检查更新」）→ 调 `__YHKJ_UPD__.click(o)`
+  - `o.versionName=e.appWgtVersion,`（打开页面时设版本号）→ 后面加 `__YHKJ_UPD__.mount(o)`
+  - 状态都写在 `o.versionName` 里（页面显示「版本：V」+ 它），不弹窗。
+- 下载、安装用 App 自带的 `plus.downloader.createDownload(…, {filename:"_doc/update/"})` 和 `plus.runtime.install`，跟 App 自己的升级（`components/changeVersion.vue`）一样。App 有 `REQUEST_INSTALL_PACKAGES` 权限，`usesCleartextTraffic="true"`，所以服务器用 http 就行。
+- 补丁编号 = 打包时间 `yyyymmddHHMM`，手机同时问 `latest.json` 和 `test/latest.json`，比 `build`，装大的那个。`_doc/update/` 里已经装上的旧安装包（编号 ≤ 自己）打开关于页时删掉。
+- 安全靠安卓的签名校验：只有同一个 `local-patch.keystore` 签的 APK 能覆盖安装。
+
 ## 界面约定
 
 - 作者手机上课表网页的可用区域是 **357×700**（CSS 像素），`dev/shot.mjs` 默认就是这个尺寸。
@@ -76,11 +89,13 @@ App 的日历接口能拿到周次，但要按这个顺序：
 2. `apply.py` 报「出现 0 次」时，用 `build/decoded/` 里新解包出来的文件找新的插入位置：
    - **smali**：`smali*/uts/sdk/modules/appWebview/MyWebViewClient.smali` 里 `onPageFinished` 开头的 `invoke-super`。
    - **webPage.js**：搜 `getEvaluateData(`，里面处理 `i.name==="title"` 的那段（会调 `uni.setNavigationBarTitle`）。把 `apply.py` 里的 `WEB_ANCHOR` 改成新的写法。
+   - **app-service.js**（一键更新）：搜 `aboutApp-version`，找关于页组件里的 `showModal` 和 `o.versionName=e.appWgtVersion`，改 `apply.py` 里的 `ABOUT_CLICK`、`ABOUT_MOUNT`。
 3. 压缩后的变量名可能变，要同步改 `webpage_week.js`：
    - 标题事件对象（现在是 `i`）、页面组件（`t`，`t.$refs.webViewRef`）
    - 接口地址表（`re`，里面有 `todaySchedule`、`getComponentList`）
    - `fe` 里用到的 `Yi`、`go`、`mo`：搜 `function fe(` 就能看到
-4. `node dev/test-webpage-week.mjs` 跑通，再装手机看「调试信息」里的 App 诊断。
+4. `node dev/test-webpage-week.mjs`、`node dev/test-app-update.mjs` 跑通，再装手机看「调试信息」里的 App 诊断。
+5. 学校 App 升级后，旧补丁的一键更新装不了新版（新版要用新的原版 APK 重新打包），手动装一次新打的包。
 
 ## 调试
 
