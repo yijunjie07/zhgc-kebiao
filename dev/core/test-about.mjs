@@ -1,14 +1,14 @@
-// 测 patch/app_update.js（一键更新：「我的 → 关于」页的版本行 + 检查更新），用假的 uni / plus 跑。
-// 用法：node dev/test-app-update.mjs
+// 测 patch/core/about.js（「我的 → 关于」页：补丁版本、检查更新、增量更新、补丁开关），用假的 uni / plus 跑。
+// 用法：node dev/core/test-about.mjs
 import fs from "node:fs";
 import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const BASE = "http://203.0.113.10:8090/abc-def/";
 const BUILD = 20261204103000; // 手机上装的这个包的打包编号
-const SRC = fs.readFileSync(path.join(ROOT, "patch/app_update.js"), "utf8");
+const SRC = fs.readFileSync(path.join(ROOT, "patch/core/about.js"), "utf8");
 
 // mine: 手机上装的包 {semver, pre}；server: latest.json / test/latest.json 的返回（函数可以按地址分开）
 // dl: 下载结果 {status, size, hold: 不回调（还在下载）}，写成函数可以按地址分开；install: "ok" | "fail"
@@ -313,16 +313,16 @@ const sizes = (u) => ({ status: 200, size: u.endsWith(".zdelta") ? (u.includes("
   const o = page();
   upd.mount(o);
   upd.toggle(o, false);
-  check("开关：关掉 → 存下来，版本行写出来", JSON.stringify(log.sets) === "[false]" && o.zhgcOn === false && o.versionName === ME + " · 补丁已关闭，课表页是学校原来的样子", { s: log.sets, on: o.zhgcOn, v: o.versionName });
+  check("开关：关掉 → 存下来，版本行不写提示", JSON.stringify(log.sets) === "[false]" && o.zhgcOn === false && o.versionName === ME, { s: log.sets, on: o.zhgcOn, v: o.versionName });
   upd.toggle(o, true);
-  check("开关：再打开", JSON.stringify(log.sets) === "[false,true]" && o.zhgcOn === true && o.versionName.endsWith("· 补丁已打开，重新进课表页生效"), { s: log.sets, v: o.versionName });
+  check("开关：再打开，版本行也不写提示", JSON.stringify(log.sets) === "[false,true]" && o.zhgcOn === true && o.versionName === ME, { s: log.sets, v: o.versionName });
 }
 {
   const { upd, page } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), sw: { on: true, failSet: true } });
   const o = page();
   upd.mount(o);
   upd.toggle(o, false);
-  check("开关：没存上 → 拨回去，写出来", o.zhgcOn === true && o.versionName.endsWith("· 开关没存上"), { on: o.zhgcOn, v: o.versionName });
+  check("开关：没存上 → 拨回去，版本行不写提示", o.zhgcOn === true && o.versionName === ME, { on: o.zhgcOn, v: o.versionName });
 }
 {
   const { upd, log, page } = setup({ server: both(rel("1.2.0", BUILD + 1), NOTFOUND), sw: { on: false } });

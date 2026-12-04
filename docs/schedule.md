@@ -1,0 +1,74 @@
+# 课表
+
+App 的「学生课表查询」：学校的正方教务系统 `jwglxt` 的网页。代码在 `patch/features/schedule/`：
+
+- `page.js`：网页脚本。判断是不是课表页（网址里有 `xskbcx`/`kbcx`、标题里有「课表」、或者页面上有课表表格），是的话就在 Shadow DOM 里画自己的课表，盖在原网页上面。原网页还在下面，切换学期、查询都是操作原网页的控件。
+- `app_week.js`：插在 App 网页页的标题事件里，向学校校历要「今天是第几周」，发给网页。
+
+开发工具在 `dev/schedule/`（模拟页、预览、截图、测试，见 [dev/README.md](../dev/README.md)）。整体架构见 [NOTES.md](NOTES.md)。
+
+## 课程数据从哪来
+
+- 钩住 `XMLHttpRequest`：网址里有 `kb`/`xskbcx`/`xsgrkb` 的请求返回后，读 JSON 里的 `kbList`（见 `handleKbJson`）。
+  - 字段：`xqj` 星期几、`jcs` 节次（`"1-2"`）、`kcmc` 课程名（带 ★☆◆■@& 表示理论/实验/上机/实践/线上/线下）、`zcd` 周次（`"1-8周,10-17周"`、`"2-16周(双)"`）、`cdmc` 教室、`xm` 老师，另有 `jxbmc`、`kcxz`、`xf`、`khfsmc`、`xqmc`。
+  - `rqazcList` 在这所学校是空的，JSON 里也没有当前周、开学日期。
+- 拿不到 JSON 时，退回去解析页面上的课表表格（`parseTableDom`）。
+- 学期下拉框是 `#xnm`（学年，值是 `2026`，文字 `2026-2027`）、`#xqm`（学期，第 1 学期值是 `3`、第 2 学期是 `12`），查询按钮 `#search_go`，没课表时页面上有「尚无您的课表」。查询是 POST，`xnm`、`xqm` 在请求体里，`handleKbJson` 按请求体认这次返回是哪个学期的。
+- 学年下拉框里有还没到的学年（2029-2030 之类），页面默认选的学期也不一定对。所以**打开时自动找学期**（`autoStep`）：
+  1. 本学期：App 校历的第 1 周周一在 7–12 月算第 1 学期、1–6 月算第 2 学期（只在那个学期的第 -6～24 周内用）；没有就按日期，8 月到次年 1 月算第 1 学期，2–7 月算第 2 学期。
+  2. 先查本学期，没课再查上学期，都没课就停在本学期。页面默认就是本学期时，先等页面自己查完（最多 3.5 秒），再自己从接口取一次。
+  - **课只认接口返回的 JSON。** 学校页面上的表格，补丁读出来的周次是错的（2026-12-04 在手机上读出来全在第 2–3 周，「这周没有课」）。页面自己的第一次查询在注入前发出，钩不到，所以页面表格只用来判断「页面自己查完了」，自动找学期时不显示表格里的课。只有钩不到任何接口返回时，才退回去读表格。
+  3. **页面自己的查询没回来时，点「查询」没反应**（刚打开时最容易碰上）。所以每次自己查都要等页面空闲（按钮能点、没有在途的课表请求）再点；点完 1.5 秒内没看到这个学期的请求发出去，就再点，最多 4 次。只认真正发出去、又回来的结果，不拿页面上旧的「尚无您的课表」当结果。
+  4. 找的过程中只转圈，表头按要查的学期显示周次和日期，不显示旧学期的课，也不显示「这学期没有课表」。
+  5. 兜底：找完了，这学期明明查到有课却没显示出来，就自己再查一次。
+  6. 用户自己换过学期就不再自动换。「调试信息」里有本学期、页面默认学期、已经查过的学期，还有每一步的记录（第几秒发了哪个学期的请求、返回几门课），刚打开就不对的话看这里。
+  7. 计时用 `performance.now()`（模拟页把 `Date.now()` 固定住了，而且系统时间被改也不受影响）。
+
+## 本周是第几周
+
+- 存的是「这个学期第 1 周的周一是哪天」（`YYYY-MM-DD`），按学期分开存。
+- 来源优先级（`resolveAnchor`）：手动校准 > App 校历 > 课表接口 > 旧版设置。
+- App 校历（还有旧版设置）的第 1 周周一只用在它自己那个学期上（按上面的规则从日期算出学期，再对到下拉框的值），手动换到别的学期再换回来也能用。
+- 设置存在教务网页的 `localStorage`：`yhkj_kb_prefs_v4`（旧版 `yhkj_kb_prefs_v3` 会自动迁移）。
+
+### App 校历这条链路（`app_week.js`）
+
+App 的日历接口能拿到周次，但要按这个顺序：
+
+1. 门户代码：本地存储 `_newOfficeHallApp_myPortal`（`code`、`childPortalCode`）。
+2. `cPortalInfo/getComponentList?modeType=APP&portalInfoCode=…&portalInfoChildCode=…` → `content.indexCardList` 里 `categoryCode === "TODAY_SCHEDULE"` 那一项的 `componentCode`（拿不到就用日程页写死的 `Wv2x421`）。
+3. 用这个代码同时问：
+   - `calendarTeachYear/todaySchedule?pageNum=1&pageSize=0&componentCode=…` → `content.week`，例如「第14周」
+   - `calendarTeachYear/listTeachYearActionMonthly?componentCode=…&yearMonthFrom=YYYY-MM&yearMonthTo=YYYY-MM` → `content.weekNames`，本月每一行（从包含 1 号的那周的周一算）的周名
+4. 返回码 `40001` 是成功。
+
+**App 自己的坑，别踩：**
+
+- App 的请求函数（webPage.js 里的 `fe`、app-service.js 里的 `An`）会把所有 `/business-center-calendar/` 地址改成 `<base_url>/business-center-calendar/undefined`。`base_url` 一定有值，所以 App 自带的日历功能其实全是坏的，首页「今日日程」也从来拿不到周次。所以补丁自己发 `uni.request`：地址自己拼，请求头和签名照抄 `fe`（`Yi` 补参数、`go` 生成随机数、`mo` 算签名）。
+- `fe` 出错会弹 toast；碰到登录失效的返回码还会调用 `bo()`，**把登录信息清空**。补丁里不要用 `fe`。
+
+### 周次怎么传进网页
+
+- App 调 `receiveMsgFromNative('…')`，实际是 `webView.loadUrl("javascript:receiveMsgFromNative('…')")`。网页里的脚本接管了 `window.receiveMsgFromNative`。
+  - `__YHKJ_OFFICIAL_WK__:<周>:<毫秒时间戳>`：那一刻是第几周。网页按时间戳换算，不怕消息是好几天前存的。
+  - `__YHKJ_DBG__:<文字>`：诊断信息，显示在「··· → 调试信息」里。
+  - 消息会进 `javascript:` 地址，所以不能有 `'` `"` `\` `%` `#` 和换行。
+- App 只在**网页标题变化**（`onReceivedTitle`）而且标题里有「课表」时才会去要周次、发消息。注入时机比标题晚，第一次的消息可能丢，所以：App 那边会在 0.8/2.5/5/9 秒各发一次；网页这边如果今天还没收到，会在标题末尾加或去掉一个零宽字符（U+200B），让 App 再发一次（`requestWeekFromApp`）。
+
+## 界面约定
+
+- 作者手机上课表网页的可用区域是 **357×700**（CSS 像素），`dev/schedule/shot.mjs` 默认就是这个尺寸。
+- 作息表在 `PERIOD_TIMES`（1–13 节）；`SECTION_ENDS` 是上午/中午/下午/晚上的分隔线。每节 `ROW_PX = 58`。
+- 一直显示 7 列；整个学期周末都没课时，周六日只占半列宽。
+- 左上角月份按这周的周四算；日期两位数，今天写「今」。
+- **不要弹窗**：加载、刷新都只转圈（下拉区、顶栏日期后面、首屏课表中间）。
+- **加载时不清空课表**：`startLoading()` 以后，新数据回来之前，旧的课程、周次、日期都不动；回来以后一起换（`handleKbJson` 末尾）。
+  - `semKey()` 是正在显示的学期，`selectSemKey()` 是下拉框里正在查询的学期。
+  - 切换学期后要回到本周，用 `pendingWeekReset`，等数据回来再做。
+- 下拉刷新会回到本周。
+- 别做出「AI 味」：浅色卡片加彩色左边条、描边、阴影、胶囊按钮、emoji、长篇说明文字都不要。
+
+## 调试
+
+- 手机上：课表右上角「···」→「调试信息」，能看到课程来源、本周的来源和第 1 周周一、App 发来的消息和诊断、教务 JSON 的字段名、自动找学期的每一步，还有每门课解析出来的周次。
+- 电脑上：`dev/schedule/` 里的模拟页可以模拟各种情况（见 [dev/README.md](../dev/README.md)）。

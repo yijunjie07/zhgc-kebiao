@@ -1,8 +1,8 @@
-// 用无头 Chrome 模拟手机（390 宽、触屏）打开 dev/mock.html，按步骤操作、截图、导出文字。
-// 用法：node dev/shot.mjs '<模拟页参数>' <输出前缀> [步骤...]
+// 用无头 Chrome 模拟手机（390 宽、触屏）打开 dev/schedule/mock.html，按步骤操作、截图、导出文字。
+// 用法：node dev/schedule/shot.mjs '<模拟页参数>' <输出前缀> [步骤...]
 // 步骤：shot:<名字>  text:<名字>  click:<选择器>  select:<选择器>=<值>
 //       swipe:left|right  pull:<px>（往下拉不松手）  release  mdrag:x0,y0,x1,y1（鼠标拖）  scroll:<px>  wait:<毫秒>  prefs  eval:<js>
-// 例：node dev/shot.mjs 'now=2026-12-03T10:00&app=14' /tmp/kb shot:main click:#ykb-wk-next text:next
+// 例：node dev/schedule/shot.mjs 'now=2026-12-03T10:00&app=14' /tmp/kb shot:main click:#ykb-wk-next text:next
 import { spawn } from "node:child_process";
 import http from "node:http";
 import fs from "node:fs";
@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const [qs = "", outPrefix = "/tmp/kb", ...steps] = process.argv.slice(2);
 // 默认是用户手机里课表网页的可用区域（1240×2772 屏，DPR≈3.47，去掉状态栏和 App 标题栏）
@@ -82,7 +82,7 @@ try {
   await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
   await send("Page.enable");
   await send("Runtime.enable");
-  await send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/dev/mock.html?${qs}` });
+  await send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/dev/schedule/mock.html?${qs}` });
   await sleep(2500);
 
   for (const step of steps) {

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""测增量补丁：server/zdelta.py（生成、Python 还原）和 patch/java/ZhgcDelta.java（手机上还原用的）。
+"""测增量补丁：server/zdelta.py（生成、Python 还原）和 patch/core/java/ZhgcDelta.java（手机上还原用的）。
 
-用法：python3 dev/test-delta.py [旧.apk 新.apk]
-  不带参数：用自己造的 zip 测各种情况；有 javac 的话 Java 也测一遍，再看 patch/smali/ 是不是最新的
+用法：python3 dev/core/test-delta.py [旧.apk 新.apk]
+  不带参数：用自己造的 zip 测各种情况；有 javac 的话 Java 也测一遍，再看 patch/core/smali/ 是不是最新的
   带两个 APK：再拿真的 APK 测一遍，打印补丁大小
 """
 import hashlib
@@ -15,7 +15,7 @@ import sys
 import tempfile
 import zipfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "server"))
 import zdelta  # noqa: E402
 
@@ -49,9 +49,9 @@ big = bytes(rnd.getrandbits(8) for _ in range(300000))
 text = ("".join(f"line {i}\n" for i in range(20000))).encode()
 D, S = zipfile.ZIP_DEFLATED, zipfile.ZIP_STORED
 base = [("AndroidManifest.xml", b"<m/>" * 100, D), ("lib/arm64-v8a/libx.so", big, D), ("resources.arsc", big[:50000], S),
-        ("assets/schedule_beautify.js", text, D), ("META-INF/MANIFEST.MF", text[:5000], D)]
+        ("assets/zhgc/pages.js", text, D), ("META-INF/MANIFEST.MF", text[:5000], D)]
 cases = {
-    "一个文件改了": base[:3] + [("assets/schedule_beautify.js", text + b"// x\n", D), base[4]],
+    "一个文件改了": base[:3] + [("assets/zhgc/pages.js", text + b"// x\n", D), base[4]],
     "加了文件、删了文件": base[:2] + [("assets/new.json", b"{}", D)] + base[3:],
     "没压缩的文件改了": base[:2] + [("resources.arsc", big[:50000] + b"!", S)] + base[3:],
     "顺序变了": list(reversed(base)),
@@ -83,7 +83,7 @@ if shutil.which("javac") and shutil.which("java"):
     t = tempfile.mkdtemp()
     try:
         # ZhgcDelta 只用 Java 自带的类，电脑上的 java 就能跑
-        subprocess.run(["javac", "-nowarn", "-encoding", "UTF-8", "-d", t, os.path.join(ROOT, "patch/java/ZhgcDelta.java")],
+        subprocess.run(["javac", "-nowarn", "-encoding", "UTF-8", "-d", t, os.path.join(ROOT, "patch/core/java/ZhgcDelta.java")],
                        check=True, capture_output=True)
 
         def jrun(o, p):
@@ -102,17 +102,17 @@ if shutil.which("javac") and shutil.which("java"):
         check("用错了旧版：Java 报错", jrun(make_zip(base[1:]), pairs[0][3]) is False)
     finally:
         shutil.rmtree(t)
-    # patch/smali/ 是不是用现在的 ZhgcDelta.java 生成的
+    # patch/core/smali/ 是不是用现在的 patch/core/java/ 生成的
     if shutil.which("apktool"):
         snap = tempfile.mkdtemp()
-        shutil.copytree(os.path.join(ROOT, "patch/smali"), os.path.join(snap, "smali"))
+        shutil.copytree(os.path.join(ROOT, "patch/core/smali"), os.path.join(snap, "smali"))
         r = subprocess.run([os.path.join(ROOT, "dev/make-smali.sh")], capture_output=True, text=True)
-        same = r.returncode == 0 and subprocess.run(["diff", "-r", os.path.join(snap, "smali"), os.path.join(ROOT, "patch/smali")],
+        same = r.returncode == 0 and subprocess.run(["diff", "-r", os.path.join(snap, "smali"), os.path.join(ROOT, "patch/core/smali")],
                                                     capture_output=True).returncode == 0
         if not same and r.returncode == 0:
-            shutil.rmtree(os.path.join(ROOT, "patch/smali"))
-            shutil.copytree(os.path.join(snap, "smali"), os.path.join(ROOT, "patch/smali"))
-        check("patch/smali/ 跟 patch/java/ 对得上（不对就运行 dev/make-smali.sh 再提交）", same, r.stderr[-300:])
+            shutil.rmtree(os.path.join(ROOT, "patch/core/smali"))
+            shutil.copytree(os.path.join(snap, "smali"), os.path.join(ROOT, "patch/core/smali"))
+        check("patch/core/smali/ 跟 patch/core/java/ 对得上（不对就运行 dev/make-smali.sh 再提交）", same, r.stderr[-300:])
         shutil.rmtree(snap)
 else:
     print("- 没有 javac，跳过 Java 的测试")

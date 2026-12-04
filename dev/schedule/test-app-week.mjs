@@ -1,14 +1,14 @@
-// 测 patch/webpage_week.js（插进 App webPage.js 的那段：打开课表时向学校校历要本周），用假的 uni / 请求跑。
+// 测课表的 patch/features/schedule/app_week.js（插进 App webPage.js 标题事件的那段：打开课表时向学校校历要本周），用假的 uni / 请求跑。
 // 链路：getComponentList 找"今日日程"卡片的 componentCode → todaySchedule（第N周）+ listTeachYearActionMonthly（本月周名）
-// 用法：node dev/test-webpage-week.mjs
+// 用法：node dev/schedule/test-app-week.mjs
 import fs from "node:fs";
 import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // 跟 patch/apply.py 一样：去掉整行 // 注释
-const src = fs.readFileSync(path.join(ROOT, "patch/webpage_week.js"), "utf8");
+const src = fs.readFileSync(path.join(ROOT, "patch/features/schedule/app_week.js"), "utf8");
 const snippet = src.split("\n").filter((l) => l.trim() && !l.trim().startsWith("//")).join("\n");
 if (/\bfe\(/.test(snippet)) throw new Error("补丁代码不应该调用 fe()（会弹窗/清登录）");
 

@@ -8,7 +8,7 @@
 - 课程块实色、一屏放下一天；点开看时间、教室、老师、周次
 - 加载时只转圈，不弹窗，也不会把课表清空
 
-做法：拿原版 APK，用 apktool 解包，打上 `patch/` 里的补丁，再打包签名。补丁在 App 打开教务网页时注入 `schedule_beautify.js`，在原网页上面盖一层自己的课表。**这个仓库不包含原 App 的任何代码和安装包。**
+做法：拿原版 APK，用 apktool 解包，打上 `patch/` 里的补丁，再打包签名。补丁在 App 打开网页时注入功能补丁的脚本（现在有课表），在原网页上面盖一层自己的界面。**这个仓库不包含原 App 的任何代码和安装包。**
 
 ## 需要的工具
 
@@ -66,39 +66,39 @@ App 里 **我的 → 关于 → 补丁功能**，一键打开 / 关闭所有功�
 
 ## 开发
 
-主要改 `patch/schedule_beautify.js`。不用每次都打包装手机：
+补丁分成核心（`patch/core/`：注入器、补丁开关、一键更新）和功能（`patch/features/<功能>/`，现在只有课表）。课表主要改 `patch/features/schedule/page.js`，不用每次都打包装手机：
 
 ```bash
-node dev/serve.mjs         # 打开 http://127.0.0.1:18765/dev/preview.html
+node dev/serve.mjs         # 打开 http://127.0.0.1:18765/dev/schedule/preview.html
 ```
 
 预览页里有一个跟手机一样大（357×700）的课表，右边能切换场景：上课中、网络慢、没认出本周、寒假……鼠标拖动当手指用。数据是假的。
 
 ```bash
-node dev/shot.mjs 'now=2026-12-03T14:20&app=14' /tmp/kb shot:main   # 无头 Chrome 截图
-node dev/test-webpage-week.mjs                                      # 测「向校历要本周」那段
-node dev/test-app-update.mjs                                        # 测一键更新那段
+node dev/schedule/shot.mjs 'now=2026-12-03T14:20&app=14' /tmp/kb shot:main   # 无头 Chrome 截图
+./dev/test-all.sh                                                           # 全部测试（提交前跑一次）
 ```
 
-更多见 [dev/README.md](dev/README.md)。接手开发前建议先看 [docs/NOTES.md](docs/NOTES.md)：注入原理、周次从哪来、App 自己的几个坑、界面上的约定。
+更多见 [dev/README.md](dev/README.md)。接手开发前建议先看 [docs/NOTES.md](docs/NOTES.md)（整体结构、补丁怎么进到 App 里、怎么加一个功能、App 自己的几个坑），课表的细节在 [docs/schedule.md](docs/schedule.md)。
 
 ## 目录
 
 ```
-patch/
-  schedule_beautify.js   课表页面（注入到教务网页里，主要在这里开发）
-  SchedulePatch.smali    注入器：读 assets 里的脚本，evaluateJavascript 进网页
-  webpage_week.js        插进 App webPage.js：打开课表时向学校校历要本周
-  app_update.js          插进 App app-service.js：「我的 → 关于」里的一键更新（可选）
-  java/                  我们的 Java 类：ZhgcSwitch 补丁开关、ZhgcDelta 增量更新（smali/ 是 dev/make-smali.sh 生成的）
-  apply.py               把上面这些打进 apktool 解包目录
+patch/                   只放会进 App 的东西
+  apply.py               打补丁：核心 + 每个功能
   release_info.py        生成一键更新用的 dist/latest.json
+  core/                  核心（跟具体功能无关）
+    java/                Java 类：ZhgcInjector 注入器、ZhgcSwitch 补丁开关、ZhgcDelta 增量更新
+    smali/               上面的 Java 生成的（dev/make-smali.sh）
+    about.js             「我的 → 关于」：补丁版本、检查更新、补丁开关
+  features/
+    schedule/            课表：feature.json、page.js（课表页面）、app_week.js（向校历要本周）
 build.sh                 原版 APK → 解包 → 打补丁 → 打包 → 对齐 → 签名
-server/                  一键更新的服务器（Docker）：自己拉代码打包，给 App 提供新版和增量补丁
 VERSION                  补丁的版本号（改了 App 就加一）
 local.conf.example       在 Mac 上打包时也要一键更新的话，写更新地址（复制成 local.conf）
-dev/                     本地模拟页、预览、截图脚本、测试
-docs/NOTES.md            技术笔记
+dev/                     test-all.sh 全部测试；core/ 核心的测试；schedule/ 课表的模拟页、预览、截图、测试
+docs/                    NOTES.md 架构和核心；schedule.md 课表
+server/                  一键更新的服务器（Docker）：自己拉代码打包，给 App 提供新版和增量补丁
 ```
 
 ## 说明

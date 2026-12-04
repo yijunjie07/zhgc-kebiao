@@ -142,8 +142,8 @@ var __YHKJ_UPD__ = (function () {
   }
 
   // ---- 补丁开关 ----
-  // 存在安卓的 SharedPreferences（Java 类 com.zhgc.kebiao.ZhgcSwitch，patch/java/），默认打开。
-  // 注入器 SchedulePatch 和 webpage_week.js 都看它：关了就不注入课表页、不向校历要周次。下次打开课表页生效。
+  // 存在安卓的 SharedPreferences（Java 类 com.zhgc.kebiao.ZhgcSwitch，patch/core/java/），默认打开。
+  // 注入器 ZhgcInjector 和功能补丁（比如课表的 app_week.js）都看它：关了就不注入网页、不向校历要周次。下次打开网页生效。
   var Sw = null;
   function sw() {
     if (Sw === null) {
@@ -162,7 +162,7 @@ var __YHKJ_UPD__ = (function () {
 
   // ---- 增量更新 ----
   // 服务器给每个新版准备了从最近几个旧版到它的补丁（latest.json 的 patches：旧版 APK 的 SHA-256 → 补丁文件）。
-  // 手机算出自己装的 APK 的 SHA-256，有对应的补丁就只下补丁，用 Java 类 com.zhgc.kebiao.ZhgcDelta（patch/java/）
+  // 手机算出自己装的 APK 的 SHA-256，有对应的补丁就只下补丁，用 Java 类 com.zhgc.kebiao.ZhgcDelta（patch/core/java/）
   // 在后台用「已装的 APK + 补丁」还原出新版，核对 SHA-256 后安装。哪一步不行都改为下载完整安装包。
   var Delta = null;
   function delta() {
@@ -309,20 +309,15 @@ var __YHKJ_UPD__ = (function () {
         check(false);
       });
     },
-    // 点「补丁功能」开关
+    // 点「补丁功能」开关。版本行不写提示；没存上就把开关拨回去
     toggle: function (vm, on) {
       if (vm && vm !== st.vm) st.vm = vm;
       on = !!on;
       if (setPatch(on)) {
         if (vm) vm.zhgcOn = on;
-        if (!st.busy) show(on ? "补丁已打开，重新进课表页生效" : "补丁已关闭，课表页是学校原来的样子");
-      } else {
-        // 没存上：开关拨回去
-        if (vm) {
-          vm.zhgcOn = on;
-          setTimeout(function () { vm.zhgcOn = !on; }, 0);
-        }
-        if (!st.busy) show("开关没存上");
+      } else if (vm) {
+        vm.zhgcOn = on;
+        setTimeout(function () { vm.zhgcOn = !on; }, 0);
       }
     },
     // 点「检查更新」

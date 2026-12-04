@@ -5,7 +5,7 @@
 <title>学生课表查询</title>
 <style>body{font:14px sans-serif;margin:8px}#dump{display:none}</style>
 <script>
-// 本地模拟正方"学生课表查询"页，用来在电脑上调 schedule_beautify.js（见 dev/README.md）
+// 本地模拟正方"学生课表查询"页，用来在电脑上调课表的 patch/features/schedule/page.js（见 dev/README.md）
 (function () {
   var q = new URLSearchParams(location.search);
   var now = q.get("now");
@@ -158,7 +158,7 @@
     if (q.get("early")) query();
     // 真实 App：页面加载完（onPageFinished）注入脚本
     var s = document.createElement("script");
-    s.src = "../patch/schedule_beautify.js";
+    s.src = "../../patch/features/schedule/page.js";
     s.onload = function () {
       if (!q.get("early")) setTimeout(query, 50);
       var wk = q.get("app");

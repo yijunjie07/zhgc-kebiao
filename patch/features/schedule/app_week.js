@@ -1,5 +1,6 @@
-// 插进 App 的 packagesWebpage/webPage/webPage.js，紧跟在网页标题事件处理（this.title=i.data）后面。
-// 作用：打开教务课表页时，向学校校历要"今天是第几周"，再发给网页里的 schedule_beautify.js。
+// 课表功能的 webpage_title 代码（feature.json）：apply.py 插进 App 的 packagesWebpage/webPage/webPage.js，
+// 紧跟在网页标题事件处理（this.title=i.data）后面。
+// 作用：打开教务课表页时，向学校校历要"今天是第几周"，再发给网页里课表的 page.js。
 //
 // 写法限制（apply.py 会删掉整行的 // 注释，再原样插进压缩代码中间）：
 //   - 只能用整行的 // 注释，不要写在代码行末尾
