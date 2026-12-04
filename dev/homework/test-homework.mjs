@@ -242,6 +242,88 @@ try {
   s = await st();
   check("点撤销：刚打的 X 没了", s && !/第X二行/.test(s.html) && /第二行/.test(s.html), s && s.html);
 
+  // ---- 光标钮：按住左右滑移动光标（每 12px 一个字）、首次提示、选择模式换图标 ----
+  await js(`window.__hap = []; window.zhgcNative = { haptic: (k) => window.__hap.push(k) }`);
+  await js(`(() => { const s = ${SR}.getSelection(); s.selectAllChildren(${ED}); s.collapseToEnd(); })()`);
+  await sleep(100);
+  const knob = await js(`(() => { const e = ${SR}.querySelector('[data-act="cursor"]').getBoundingClientRect(); return [e.left + e.width / 2, e.top + e.height / 2]; })()`);
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x: knob[0], y: knob[1], button: "left", clickCount: 1 });
+  check("按下光标钮：前几次在上方冒提示", (await js(`(${SR}.querySelector(".hint") || {}).textContent`)) === "滑动移动光标 · 单击打开方向菜单");
+  for (let k = 1; k <= 6; k++) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: knob[0] - k * 6, y: knob[1], button: "left", buttons: 1 });
+  check("开始滑动：提示收起，钮变成按下的底色", !(await js(`!!${SR}.querySelector(".hint")`)) && (await js(`${SR}.querySelector('[data-act="cursor"]').classList.contains("dragging")`)));
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: knob[0] - 36, y: knob[1], button: "left", clickCount: 1 });
+  await sleep(150);
+  const hap = await js("window.__hap");
+  check("左滑 36px：过了 8px 起步震一下（起步的位移也算），之后每满 12px 走一个字、震一下（都是最轻的 tick）", hap.length === 4 && hap.every((k) => k === "tick"), hap);
+  check("滑完没有打开菜单", !(await js(`${SR}.querySelector(".pop").classList.contains("in")`)));
+  await type("Y");
+  check("光标往左走了三个字", /Y第二行/.test((await st()).html), (await st()).html);
+  await tap('[data-tool="undo"]');
+  await tap('[data-act="cursor"]');
+  await js(`[...${SR}.querySelectorAll(".pop .mi")].find((b) => b.textContent === "扩展选区").click()`);
+  await sleep(100);
+  const ks = await js(`(() => { const k = ${SR}.querySelector('[data-act="cursor"]'); return { sel: k.classList.contains("sel"), label: k.getAttribute("aria-label"), hint: (${SR}.querySelector(".hint") || {}).textContent || "" }; })()`);
+  check("扩展选区：光标钮换成选择图标（浅底），冒提示「选择模式：滑动即选择文本」", ks.sel && /选择模式/.test(ks.label) && ks.hint === "选择模式：滑动即选择文本", ks);
+  await tap('[data-act="cursor"]');
+  check("再打开菜单：扩展选区后面打勾", await js(`!![...${SR}.querySelectorAll(".pop .mi")].find((b) => b.textContent === "扩展选区").querySelector(".ck")`));
+  await js(`[...${SR}.querySelectorAll(".pop .mi")].find((b) => b.textContent === "扩展选区").click()`);
+  await sleep(100);
+  check("再点一下：退出选择模式，图标换回来", !(await js(`${SR}.querySelector('[data-act="cursor"]').classList.contains("sel")`)));
+
+  // ---- 点按钮：系统触感 ----
+  await js(`window.__hap = []`);
+  const tapAt = async (sel) => {
+    const r = await js(`(() => { const e = ${SR}.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [e.left + e.width / 2, e.top + e.height / 2]; })()`);
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", x: r[0], y: r[1], button: "left", clickCount: 1 });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: r[0], y: r[1], button: "left", clickCount: 1 });
+    await sleep(120);
+  };
+  await tapAt('[data-tool="italic"]');
+  await tapAt('[data-tool="italic"]');
+  check("点工具按钮：每点一下都轻震（tap）", JSON.stringify(await js("window.__hap")) === '["tap","tap"]', await js("window.__hap"));
+
+  // ---- 编辑菜单：不能用的灰掉 ----
+  await js(`(() => { const s = ${SR}.getSelection(); s.selectAllChildren(${ED}); s.collapseToEnd(); })()`);
+  await sleep(100);
+  await tap('[data-act="editmenu"]');
+  let dis = await js(`[...${SR}.querySelectorAll(".pop .g3 button")].filter((b) => b.disabled).map((b) => b.textContent)`);
+  check("没选中文字：复制、剪切是灰的", dis.includes("复制") && dis.includes("剪切") && !dis.includes("全选"), dis);
+  await tap(".mask");
+  await js(`(() => { const s = ${SR}.getSelection(); s.selectAllChildren(${ED}); })()`);
+  await sleep(100);
+  await tap('[data-act="editmenu"]');
+  dis = await js(`[...${SR}.querySelectorAll(".pop .g3 button")].filter((b) => b.disabled).map((b) => b.textContent)`);
+  check("选中文字：可以复制、剪切", !dis.includes("复制") && !dis.includes("剪切"), dis);
+  await tap(".mask");
+  await js(`(() => { const s = ${SR}.getSelection(); s.selectAllChildren(${ED}); s.collapseToEnd(); })()`);
+  await sleep(100);
+
+  // ---- 上拉展开 / 下拉收起；点小横条切换 ----
+  await drag(".handle", 0.5, 0.5, 0.5, -12);
+  await sleep(350);
+  check("在卡片上往上拖：展开全部工具", await js(`${SR}.querySelector(".card").classList.contains("open")`));
+  await drag(".card", 0.5, 0.02, 0.5, 0.7); // 从卡片顶上（小横条）往下拖
+  await sleep(300);
+  check("展开着往下拖：收起", !(await js(`${SR}.querySelector(".card").classList.contains("open")`)));
+  await drag(".quick", 0.15, 0.5, 0.15, -0.6);
+  await sleep(350);
+  check("拖一小段（过了 16%）也会展开", await js(`${SR}.querySelector(".card").classList.contains("open")`));
+  await tapAt(".handle");
+  await sleep(300);
+  check("点小横条：收起", !(await js(`${SR}.querySelector(".card").classList.contains("open")`)));
+
+  // ---- 面板里搜索工具 ----
+  await tap('[data-act="open"]');
+  await sleep(300);
+  await tap('[data-act="search"]');
+  await js(`(() => { const i = ${SR}.querySelector(".foot input"); i.value = "表"; i.dispatchEvent(new Event("input")); })()`);
+  const found = await js(`[...${SR}.querySelectorAll(".pbody .tile .lb")].map((e) => e.textContent)`);
+  check("搜索「表」：只剩无序列表、有序列表、表格", JSON.stringify(found) === JSON.stringify(["无序列表", "有序列表", "表格"]), found);
+  await tap('[data-act="search-off"]');
+  check("返回：回到分组的样子", (await js(`${SR}.querySelectorAll(".pbody .sec").length`)) === 3);
+  await tap('[data-act="close-panel"]');
+  await sleep(250);
+
   // ---- 链接 ----
   await js(`(() => { const s = ${SR}.getSelection(); s.selectAllChildren(${ED}); s.collapseToEnd(); })()`);
   await sleep(100);

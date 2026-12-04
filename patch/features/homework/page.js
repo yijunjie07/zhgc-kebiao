@@ -78,6 +78,9 @@
     rotr: '<path d="M16 5l3.5 3.5L16 12"/><path d="M19.5 8.5H10a5.5 5.5 0 0 0 0 11h3"/>',
     reset: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/>',
     prev: '<path d="M14.5 6l-6 6 6 6"/>',
+    selmode: '<path d="M7 5v14M5 5h4M5 19h4"/><rect x="10.5" y="8.5" width="9" height="7" rx="1.5" fill="currentColor" stroke="none" opacity=".35"/><path d="M10.5 8.5v7"/>',
+    search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+    back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
     next: '<path d="M9.5 6l6 6-6 6"/>',
     original: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 9h16"/><path d="M9 13l-2 2 2 2"/><path d="M7 15h7"/>'
   };
@@ -214,6 +217,17 @@
     ".seg .ib{width:46px;height:42px;border-radius:16px}" +
     ".seg i{width:1px;height:20px;background:#c4c6cf}" +
     ".sep{height:1px;background:" + C.line + ";margin:0 16px}" +
+    // 光标钮：选择模式浅底 + 换图标，按住拖动底色更深（fluxdo：.12 / .18）
+    ".seg [data-act=cursor].sel{background:rgba(56,96,143,.12);color:" + C.primary + "}" +
+    ".seg [data-act=cursor].dragging{background:rgba(56,96,143,.18);color:" + C.primary + "}" +
+    ".hint{position:absolute;z-index:12;background:#2f3033;color:#f1f0f4;font-size:12px;line-height:1.4;padding:6px 10px;border-radius:8px;white-space:nowrap;" +
+    "pointer-events:none;animation:zfade .16s " + EO + "}" +
+    ".mi .ck{margin-left:auto;color:" + C.primary + "}" +
+    ".card{touch-action:pan-x}.pbody{touch-action:pan-y}.card.drag .pbody{animation:none}" +
+    ".handle{position:relative}.handle:after{content:'';position:absolute;left:-40px;right:-40px;top:-10px;bottom:-8px}" +
+    ".srch{display:flex;align-items:center;gap:6px;flex:1;min-width:0}" +
+    ".srch input{flex:1;min-width:0;height:40px;border:0;border-radius:20px;background:" + C.tile + ";padding:0 14px;font:inherit;font-size:15.5px;color:" + C.text + ";outline:0}" +
+    ".nores{padding:24px 0;text-align:center;color:" + C.hint + ";font-size:14px}" +
     ".quick{display:flex;align-items:center;height:60px;padding:0 6px 0 8px}" +
     ".qs{flex:1;min-width:0;display:flex;overflow-x:auto;scrollbar-width:none}.qs::-webkit-scrollbar{display:none}" +
     ".qs .ib{width:40px;border-radius:14px}" +
@@ -416,15 +430,20 @@
       if (!e.target.closest || e.target.closest(".ed,input,.body")) return;
       if (!root.hasAttribute("data-kb") && sr.activeElement === ui.ed) ui.ed.blur();
       var b = e.target.closest("button");
-      if (b && !b.disabled) {
+      var knob = b && b.getAttribute("data-act") === "cursor";
+      if (b && !b.disabled && !knob) {
         press(b);
-        buzz(b.classList.contains("send") ? 14 : 8);
+        haptic(b.classList.contains("send") ? "medium" : "tap");
       }
-      if (b && b.getAttribute("data-act") === "cursor") swipeStart(e, b);
+      if (knob) swipeStart(e, b);
+      else cardDragStart(e);
     });
     sr.addEventListener("pointerup", unpress);
     sr.addEventListener("pointercancel", unpress);
-    sr.addEventListener("pointermove", swipeMove);
+    sr.addEventListener("pointermove", function (e) {
+      swipeMove(e);
+      cardDragMove(e);
+    });
     sr.addEventListener("mousedown", function (e) {
       if (e.target.closest && !e.target.closest(".ed,input")) e.preventDefault();
     });
@@ -458,6 +477,7 @@
     try { document.execCommand("styleWithCSS", false, true); } catch (e) {}
     drawQuick();
     drawPanel();
+    drawKnob();
     // 草稿优先（这个作业上次没交的），没有就用学校读回的以前的内容（打回、保存过的，异步来）
     var draft = load(DRAFT_KEY + (a.tchTeachingActivityCode || ""));
     if (draft) {
@@ -474,6 +494,8 @@
 
   function unmount() {
     batch = null;
+    hideHint();
+    searching = false;
     clearTimeout(queueTimer);
     queueIds = [];
     Object.keys(items).forEach(function (id) {
@@ -609,9 +631,13 @@
   }
 
   // ---- 震动、按下反馈 ----
-  function buzz(ms) {
+  // tick：最轻（选择、光标走一格、切换）；tap：轻（点按钮）；medium：中（发送）
+  function haptic(kind) {
     try {
-      if (navigator.vibrate) navigator.vibrate(ms || 8);
+      if (window.zhgcNative && window.zhgcNative.haptic) return window.zhgcNative.haptic(kind || "tap");
+    } catch (e) {}
+    try {
+      if (navigator.vibrate) navigator.vibrate(kind === "tick" ? 10 : kind === "medium" ? 22 : 15);
     } catch (e) {}
   }
   var pressedBtn = null, pressedAt = 0;
@@ -627,6 +653,7 @@
   }
   function unpress(e) {
     swipeEnd(e);
+    cardDragEnd(e);
     var b = pressedBtn;
     if (!b) return;
     pressedBtn = null;
@@ -634,36 +661,178 @@
     setTimeout(function () { b.classList.remove("pressed"); }, Math.max(0, 90 - (Date.now() - pressedAt)));
   }
 
-  // 光标按钮按住滑：左右每 14px 走一个字，上下每 22px 走一行，每走一步轻震一下（像 fluxdo 的光标滑钮）
+  // 光标钮（照 fluxdo 的光标滑钮）：按住左右滑移动光标——过了 8px 才算拖（起步震一下），之后每 12px 走一个字、震一下；
+  // 选择模式（扩展选区）下滑动是扩选；没拖动就松手 = 单击，打开方向菜单。前 3 次按下在钮上方冒提示。
   var swipe = null, swiped = false;
+  var HINT_MOVE = "zhgc_hw_hint_move", HINT_SEL = "zhgc_hw_hint_sel";
   function swipeStart(e, b) {
     swiped = false;
-    swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+    swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, last: e.clientX, acc: 0, moved: false, b: b };
     try { b.setPointerCapture(e.pointerId); } catch (er) {}
+    var left = +(load(HINT_MOVE) || 3);
+    if (left > 0) {
+      showHint(b, "滑动移动光标 · 单击打开方向菜单");
+      store(HINT_MOVE, String(left - 1));
+    }
   }
   function swipeMove(e) {
     if (!swipe || e.pointerId !== swipe.id) return;
-    var dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
-    while (Math.abs(dx) >= 14) {
-      move(dx > 0 ? "right" : "left");
-      buzz(5);
-      swipe.x += dx > 0 ? 14 : -14;
-      dx = e.clientX - swipe.x;
+    if (!swipe.moved) {
+      var dx0 = e.clientX - swipe.x, dy0 = e.clientY - swipe.y;
+      if (Math.sqrt(dx0 * dx0 + dy0 * dy0) < 8) return;
       swipe.moved = true;
+      hideHint();
+      swipe.b.classList.add("dragging");
+      haptic("tick");
+      swipe.acc = dx0;
+    } else {
+      swipe.acc += e.clientX - swipe.last;
     }
-    while (Math.abs(dy) >= 22) {
-      move(dy > 0 ? "down" : "up");
-      buzz(5);
-      swipe.y += dy > 0 ? 22 : -22;
-      dy = e.clientY - swipe.y;
-      swipe.moved = true;
+    swipe.last = e.clientX;
+    while (Math.abs(swipe.acc) >= 12) {
+      var dir = swipe.acc > 0 ? 1 : -1;
+      swipe.acc -= dir * 12;
+      move(dir > 0 ? "right" : "left");
+      haptic("tick");
     }
   }
   function swipeEnd(e) {
     if (!swipe || (e && e.pointerId !== swipe.id)) return;
     swiped = swipe.moved;
+    swipe.b.classList.remove("dragging");
+    if (swiped) hideHint();
     swipe = null;
   }
+  function drawKnob() {
+    var k = ui.card && ui.card.querySelector('[data-act="cursor"]');
+    if (!k) return;
+    k.innerHTML = ico(extendSel ? "selmode" : "cursor", 22);
+    k.classList.toggle("sel", extendSel);
+    k.setAttribute("aria-label", extendSel ? "选择模式：滑动选择文本，单击打开方向菜单" : "按住滑动移动光标，单击打开方向菜单");
+  }
+  function toggleSelect() {
+    extendSel = !extendSel;
+    drawKnob();
+    haptic("tick");
+    var left = +(load(HINT_SEL) || 2);
+    if (extendSel && left > 0) {
+      showHint(ui.card.querySelector('[data-act="cursor"]'), "选择模式：滑动即选择文本", 1800);
+      store(HINT_SEL, String(left - 1));
+    }
+  }
+  // 钮上方的小提示（深色气泡）
+  var hintEl = null, hintTimer = null;
+  function showHint(anchor, text, autoHide) {
+    hideHint();
+    if (!anchor || !root) return;
+    var r = root.getBoundingClientRect(), a2 = anchor.getBoundingClientRect();
+    hintEl = document.createElement("div");
+    hintEl.className = "hint";
+    hintEl.textContent = text;
+    sr.appendChild(hintEl);
+    var w = hintEl.offsetWidth;
+    hintEl.style.left = Math.max(8, Math.min(r.width - w - 8, a2.left + a2.width / 2 - w / 2 - r.left)) + "px";
+    hintEl.style.top = a2.top - r.top - 42 + "px";
+    if (autoHide) hintTimer = setTimeout(hideHint, autoHide);
+  }
+  function hideHint() {
+    clearTimeout(hintTimer);
+    if (hintEl && hintEl.parentNode) hintEl.parentNode.removeChild(hintEl);
+    hintEl = null;
+  }
+
+  // ---- 上拉展开工具（照 fluxdo）：在卡片上竖着拖，面板跟着手指展开 / 收起；松手时往上甩得快（< -240px/s）
+  // 或拉过 16% 就展开（展开着往下拖要拉过 16% 才收起）。收着时往下拖 = 收起键盘。点顶上的小横条切换。
+  var cdrag = null;
+  function cardDragStart(e) {
+    var t = e.target;
+    if (!ui.card || !ui.card.contains(t) || t.closest(".pbody,input") && !t.closest(".handle")) return;
+    cdrag = { id: e.pointerId, x: e.clientX, y: e.clientY, active: false, open0: panelOpen, samples: [[e.timeStamp, e.clientY]], handle: !!t.closest(".handle") };
+  }
+  function cardDragMove(e) {
+    var d = cdrag;
+    if (!d || e.pointerId !== d.id) return;
+    var dx = e.clientX - d.x, dy = e.clientY - d.y;
+    d.samples.push([e.timeStamp, e.clientY]);
+    if (d.samples.length > 6) d.samples.shift();
+    if (!d.active) {
+      if (Math.abs(dy) < 8 || Math.abs(dy) < Math.abs(dx)) return;
+      if (!d.open0 && dy > 0) {
+        // 收着往下拖：收起键盘
+        cdrag = null;
+        if (sr.activeElement === ui.ed) ui.ed.blur();
+        unpressNow();
+        return;
+      }
+      if (d.open0 && dy < 0) return;
+      d.active = true;
+      try { ui.card.setPointerCapture(d.id); } catch (er) {} // 手指拖出去再松开也收得到
+      ui.card.classList.add("drag");
+      unpressNow();
+      dragSuppress = true;
+      closePop();
+      var card = ui.card;
+      clearTimeout(card._t);
+      card.style.transition = "none";
+      if (!d.open0) {
+        d.hc = card.getBoundingClientRect().height;
+        if (sr.activeElement === ui.ed) ui.ed.blur();
+        panelOpen = true;
+        customizing = false;
+        drawPanel();
+        card.style.height = "";
+        d.he = card.getBoundingClientRect().height;
+      } else {
+        d.he = card.getBoundingClientRect().height;
+        panelOpen = false;
+        drawPanel();
+        card.style.height = "";
+        d.hc = card.getBoundingClientRect().height;
+        panelOpen = true;
+        drawPanel();
+      }
+      card.style.height = (d.open0 ? d.he : d.hc) + "px";
+    }
+    var span = Math.max(1, d.he - d.hc);
+    d.p = Math.max(0, Math.min(1, (d.open0 ? 1 : 0) - dy / span));
+    ui.card.style.height = d.hc + span * d.p + "px";
+    ui.pbody.style.opacity = d.p;
+  }
+  function cardDragEnd(e) {
+    var d = cdrag;
+    if (!d || (e && e.pointerId !== d.id)) return;
+    cdrag = null;
+    ui.card.classList.remove("drag");
+    if (!d.active) {
+      if (d.handle && e && e.type === "pointerup") {
+        haptic("tick");
+        if (panelOpen) closePanel();
+        else openPanel();
+      }
+      return;
+    }
+    var s0 = d.samples[0], s1 = d.samples[d.samples.length - 1];
+    var v = s1[0] > s0[0] ? ((s1[1] - s0[1]) / (s1[0] - s0[0])) * 1000 : 0;
+    var open = v < -240 || (v <= 240 && d.p > (d.open0 ? 0.84 : 0.16));
+    var card = ui.card;
+    var target = open ? d.he : d.hc;
+    if (open !== d.open0) haptic("tick");
+    card.style.transition = "height " + (open ? 280 : 200) + "ms " + EO;
+    ui.pbody.style.transition = "opacity .2s";
+    card.style.height = target + "px";
+    ui.pbody.style.opacity = open ? 1 : 0;
+    card._t = setTimeout(function () {
+      card.style.transition = "";
+      card.style.height = "";
+      ui.pbody.style.transition = "";
+      ui.pbody.style.opacity = "";
+      panelOpen = open;
+      customizing = false;
+      drawPanel();
+    }, open ? 290 : 210);
+    setTimeout(function () { dragSuppress = false; }, 50);
+  }
+  var dragSuppress = false;
 
   // ---- 选区 ----
   function sel() {
@@ -756,7 +925,27 @@
   }
 
   // 展开的面板：上面是常用的（没有标题），下面按「格式 / 插入 / 编辑」放其余的
+  var searching = false, searchText = "";
   function drawPanel() {
+    if (searching) {
+      var kw = searchText.trim();
+      var hit = TOOLS.filter(function (t) { return !kw || t.lb.indexOf(kw) >= 0 || t.id.indexOf(kw.toLowerCase()) >= 0; });
+      ui.pbody.innerHTML = hit.length ? '<div class="grid">' + hit.map(tileHtml).join("") + "</div>" : '<div class="nores">没有这个工具</div>';
+      if (!ui.foot.querySelector(".srch")) {
+        ui.foot.innerHTML = '<div class="srch"><button class="ib" data-act="search-off" aria-label="返回">' + ico("back", 22) + '</button>' +
+          '<input type="search" placeholder="搜索工具" autocomplete="off"></div>' +
+          '<button class="dn" data-act="close-panel" aria-label="收起">' + ico("down") + "</button>";
+        var inp = ui.foot.querySelector("input");
+        inp.value = searchText;
+        inp.addEventListener("input", function () {
+          searchText = inp.value;
+          drawPanel();
+        });
+      }
+      ui.card.classList.toggle("open", panelOpen);
+      ui.card.classList.toggle("custom", false);
+      return;
+    }
     var top = quick.map(function (id) { return BY[id]; });
     var html = '<div class="grid">' + top.map(tileHtml).join("") + "</div>";
     SECTIONS.forEach(function (s) {
@@ -767,7 +956,12 @@
     ui.foot.innerHTML = customizing
       ? '<button class="tb" data-act="done">' + ico("check", 22) + '完成</button><button class="tb" data-act="reset">重置</button><span class="grow"></span>' +
         '<button class="dn" data-act="close-panel" aria-label="收起">' + ico("down") + "</button>"
+      : searching
+      ? '<div class="srch"><button class="ib" data-act="search-off" aria-label="返回">' + ico("back", 22) + '</button>' +
+        '<input type="search" placeholder="搜索工具" autocomplete="off"></div>' +
+        '<button class="dn" data-act="close-panel" aria-label="收起">' + ico("down") + "</button>"
       : '<button class="tb" data-act="customize">' + ico("pencil", 22) + '自定义</button><span class="grow"></span>' +
+        '<button class="ib" data-act="search" aria-label="搜索工具">' + ico("search", 22) + "</button>" +
         '<button class="dn" data-act="close-panel" aria-label="收起">' + ico("down") + "</button>";
     ui.card.classList.toggle("open", panelOpen);
     ui.card.classList.toggle("custom", customizing);
@@ -796,14 +990,14 @@
     ui.ed.blur(); // 收起键盘，给面板腾地方
     animateCard(function () {
       panelOpen = true;
-      customizing = false;
+      customizing = searching = false;
       drawPanel();
       ui.pbody.scrollTop = 0;
     }, true);
   }
   function closePanel() {
     animateCard(function () {
-      panelOpen = customizing = false;
+      panelOpen = customizing = searching = false;
       drawPanel();
     }, false);
   }
@@ -819,10 +1013,12 @@
   function onClick(e) {
     var b = e.target.closest && e.target.closest("[data-act],[data-tool]");
     if (!b || !root) return;
+    if (dragSuppress) return; // 刚才是在卡片上拖（展开 / 收起），不是点
     var act = b.getAttribute("data-act");
     var tool = b.getAttribute("data-tool");
     if (tool && b.classList.contains("tile")) {
       if (customizing) {
+        haptic("tick");
         var i = quick.indexOf(tool);
         if (i >= 0) quick.splice(i, 1);
         else quick.push(tool);
@@ -839,6 +1035,19 @@
     if (act === "send") return submit();
     if (act === "open") return openPanel();
     if (act === "close-panel") return closePanel();
+    if (act === "search") {
+      searching = true;
+      searchText = "";
+      customizing = false;
+      drawPanel();
+      var inp = ui.foot.querySelector("input");
+      if (inp) inp.focus();
+      return;
+    }
+    if (act === "search-off") {
+      searching = false;
+      return drawPanel();
+    }
     if (act === "customize") {
       customizing = true;
       return drawPanel();
@@ -857,13 +1066,16 @@
       swiped = false; // 刚才是按住滑动移动光标，不是点
       return;
     }
-    if (act === "cursor") return openMenu(b, [
-      { t: "向左移动", i: "mleft", keep: true, run: function () { move("left"); } },
-      { t: "向右移动", i: "mright", keep: true, run: function () { move("right"); } },
-      { t: "向上移动", i: "mup", keep: true, run: function () { move("up"); } },
-      { t: "向下移动", i: "mdown", keep: true, run: function () { move("down"); } },
-      { t: "扩展选区", i: "extend", keep: true, on: extendSel, run: function (el) { extendSel = !extendSel; el.classList.toggle("on", extendSel); } }
-    ], true);
+    if (act === "cursor") {
+      hideHint();
+      return openMenu(b, [
+        { t: "向左移动", i: "mleft", run: function () { move("left"); } },
+        { t: "向右移动", i: "mright", run: function () { move("right"); } },
+        { t: "向上移动", i: "mup", run: function () { move("up"); } },
+        { t: "向下移动", i: "mdown", run: function () { move("down"); } },
+        { t: "扩展选区", i: "extend", check: extendSel, run: function () { toggleSelect(); } }
+      ], true);
+    }
     if (act === "editmenu") return openGrid(b, ["undo", "redo", "selall", "copy", "cut", "paste", "clearall", "original"]);
   }
 
@@ -934,7 +1146,8 @@
   // 一列：图标 + 文字
   function openMenu(anchor, list, alignRight) {
     openPop(list.map(function (m, k) {
-      return '<button class="mi' + (m.on ? " on" : "") + '" data-k="' + k + '">' + (m.i ? ico(m.i) : "") + "<span>" + m.t + "</span></button>";
+      return '<button class="mi' + (m.on ? " on" : "") + '" data-k="' + k + '">' + (m.i ? ico(m.i) : "") + "<span>" + m.t + "</span>" +
+        (m.check ? '<span class="ck">' + ico("check", 18) + "</span>" : "") + "</button>";
     }).join(""), alignRight, function (pop) {
       [].slice.call(pop.querySelectorAll(".mi")).forEach(function (el) {
         el.addEventListener("click", function () {
@@ -946,9 +1159,18 @@
     }, anchor);
   }
   // 三列格子：撤销、恢复、全选、复制、剪切、粘贴
+  function canDo(id) {
+    var has = range && !range.collapsed && ui.ed.contains(range.startContainer);
+    var q = function (c) { try { return document.queryCommandEnabled(c); } catch (e) { return true; } };
+    if (id === "undo" || id === "redo") return q(id);
+    if (id === "copy" || id === "cut") return !!has;
+    if (id === "paste") return !!(navigator.clipboard && navigator.clipboard.readText);
+    if (id === "clearall" || id === "selall") return !ui.ed.classList.contains("empty");
+    return true;
+  }
   function openGrid(anchor, ids) {
     openPop('<div class="g3">' + ids.map(function (id) {
-      return '<button data-g="' + id + '"' + (id === "paste" && !(navigator.clipboard && navigator.clipboard.readText) ? " disabled" : "") + ">" +
+      return '<button data-g="' + id + '"' + (canDo(id) ? "" : " disabled") + ">" +
         ico(id) + "<span>" + BY[id].lb + "</span></button>";
     }).join("") + "</div>", false, function (pop) {
       [].slice.call(pop.querySelectorAll("[data-g]")).forEach(function (el) {
@@ -1069,6 +1291,7 @@
     ui.layer = lay;
     var range2 = lay.querySelector("input[type=range]");
     range2.addEventListener("input", function () {
+      if (+range2.value !== batch.q) haptic("tick");
       batch.q = +range2.value;
       drawConfirm();
       estimate();
@@ -1286,7 +1509,10 @@
         line(cur.pts[cur.pts.length - 1], p2, cur.r);
         cur.pts.push(p2);
       });
-      function up() { cur = null; }
+      function up() {
+        if (cur) haptic("tick");
+        cur = null;
+      }
       cv.addEventListener("pointerup", up);
       cv.addEventListener("pointercancel", up);
       undoBtn.addEventListener("click", function () {

@@ -49,6 +49,10 @@ CHOOSER_CALL = ("\n    invoke-static {p1, p2, p3}, Lcom/zhgc/kebiao/ZhgcPicker;-
                 "Landroid/webkit/ValueCallback;Landroid/webkit/WebChromeClient$FileChooserParams;)Z\n\n"
                 "    move-result v0\n\n    if-eqz v0, :zhgc_picker_orig\n\n    const/4 v0, 0x1\n\n    return v0\n\n"
                 "    :zhgc_picker_orig\n")
+# 网页组件注册 App 自己的 jsAndroid 接口那一句后面，再注册我们的 zhgcNative（系统触感）
+BRIDGE_ANCHOR = ("    invoke-virtual {v3, v1, v4}, Landroid/webkit/WebView;->addJavascriptInterface("
+                 "Ljava/lang/Object;Ljava/lang/String;)V\n")
+BRIDGE_CALL = "\n    invoke-static {v3}, Lcom/zhgc/kebiao/ZhgcBridge;->attach(Landroid/webkit/WebView;)V\n"
 # 相册多选的中转页面，登记在 AndroidManifest.xml 的 </application> 前面
 PICK_ACTIVITY = ('    <activity android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|'
                  'smallestScreenSize|uiMode" android:excludeFromRecents="true" android:exported="false" '
@@ -202,13 +206,18 @@ def patch_smali(root):
         fail("MyWebChromeClient.onShowFileChooser 的开头跟做补丁时不一样（.locals / 注解），要看一下")
     at = start + body.index("\n    .end annotation\n") + len("\n    .end annotation\n")
     write(chrome, text[:at] + CHOOSER_CALL + text[at:])
+    comp = os.path.join(os.path.dirname(client), "UtsWebviewComponent.smali")
+    text = read(comp).replace(BRIDGE_CALL, "")
+    if text.count(BRIDGE_ANCHOR) != 1:
+        fail(f"UtsWebviewComponent.smali 里注册 jsAndroid 那一句出现 {text.count(BRIDGE_ANCHOR)} 次（应该 1 次）")
+    write(comp, text.replace(BRIDGE_ANCHOR, BRIDGE_ANCHOR + BRIDGE_CALL))
     manifest = os.path.join(root, "AndroidManifest.xml")
     text = read(manifest).replace(PICK_ACTIVITY, "")
     if text.count("\n    </application>") != 1:
         fail("AndroidManifest.xml 里 </application> 跟做补丁时不一样，要看一下")
     write(manifest, text.replace("\n    </application>", "\n" + PICK_ACTIVITY + "    </application>"))
     print(f"  ✓ {os.path.relpath(chrome, root)} 的 onShowFileChooser 先问 ZhgcPicker（多选图片走系统相册），"
-          "AndroidManifest.xml 登记 ZhgcPickActivity")
+          "AndroidManifest.xml 登记 ZhgcPickActivity，UtsWebviewComponent 注册 zhgcNative（系统触感）")
 
 
 def webpage_title_snippet(f):
