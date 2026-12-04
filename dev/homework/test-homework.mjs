@@ -224,6 +224,41 @@ try {
   s = await st();
   check("再点一下：变回正文", s && !/<h3>/.test(s.html), s && s.html);
 
+  // ---- 引用：几行是同一个引用块；空行回车跳出；引用里再点「引用」只把这一行移出来 ----
+  const enter = async () => {
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: "\r", unmodifiedText: "\r" });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+    await sleep(120);
+  };
+  const html0 = (await st()).html;
+  await js(`(() => { const s = ${SR}.getSelection(); s.selectAllChildren(${ED}); s.collapseToEnd(); })()`);
+  await sleep(80);
+  await enter();
+  await type("引用一");
+  await tap('[data-tool="quote"]');
+  await enter();
+  await type("引用二");
+  await enter();
+  await type("引用三");
+  let qh = (await st()).html;
+  check("引用里回车：还在同一个引用块里换行（一共一个引用，竖线连着）", (qh.match(/<blockquote/g) || []).length === 1 &&
+    /<blockquote><div>引用一<\/div><div>引用二<\/div><div>引用三<\/div><\/blockquote>/.test(qh), qh);
+  check("光标在引用里：「引用」按钮亮着", await js(`${SR}.querySelector('[data-tool="quote"]').classList.contains("on")`));
+  await enter();
+  await enter();
+  await type("正文");
+  qh = (await st()).html;
+  check("空行再按回车：跳出引用，接着写正文", /<\/blockquote><div>正文<\/div>/.test(qh) && (qh.match(/<blockquote/g) || []).length === 1, qh);
+  check("跳出以后「引用」按钮不亮", !(await js(`${SR}.querySelector('[data-tool="quote"]').classList.contains("on")`)));
+  await js(`(() => { const ed = ${ED}, q = ed.querySelector("blockquote"), ln = q.children[1], s = ${SR}.getSelection(); s.collapse(ln.firstChild, 1); })()`);
+  await sleep(80);
+  await tap('[data-tool="quote"]');
+  qh = (await st()).html;
+  check("引用中间那行再点「引用」：只把这一行移出来（拆成上下两个引用）", /<blockquote><div>引用一<\/div><\/blockquote><div>引用二<\/div><blockquote><div>引用三<\/div><\/blockquote>/.test(qh), qh);
+  check("撤销能用（写过字）", !(await js(`${SR}.querySelector('[data-tool="undo"]').disabled`)));
+  await js(`(() => { const ed = ${ED}; ed.innerHTML = ${JSON.stringify(html0)}; const s = ${SR}.getSelection(); s.selectAllChildren(ed); s.collapseToEnd(); })()`);
+  await sleep(150);
+
   // ---- 移动光标（「光标」菜单） ----
   await tap('[data-act="cursor"]');
   const menu = await js(`[...${SR}.querySelectorAll(".pop .mi")].map((b) => b.textContent)`);

@@ -187,8 +187,9 @@
     ".send.fly:disabled{background:" + C.primary + "}" +
     ".body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px 22px 8px}" +
     ":host([data-kb]) .body{padding-top:44px}" +
-    // 没键盘：贴着网页底边（下面那截白边是 App 的，画不到）；有键盘：离键盘留一点
-    ":host([data-kb]) .card{margin-bottom:10px}" +
+    // 没键盘：贴着网页底边（下面那截白边是 App 的，画不到）；有键盘：离键盘留一点。
+    // 有的输入法报给系统的高度比画出来的矮（实测那台手机 visualViewport 多算了约 16px），所以留 26px，看上去约 10px
+    ":host([data-kb]) .card{margin-bottom:26px}" +
     ".ed{position:relative;min-height:2em;outline:0;font-size:17px;line-height:1.65;word-break:break-word;caret-color:" + C.primary + "}" +
     ".ed.empty:before{content:attr(data-ph);position:absolute;left:0;top:0;color:" + C.hint + ";pointer-events:none}" +
     ".ed h3{font-size:20px;line-height:1.5;margin:10px 0 6px}" +
@@ -459,7 +460,11 @@
       if (e.target.closest(".zh-img") || !e.target.closest(".ed,input")) e.preventDefault();
     });
     sr.addEventListener("click", onClick);
+    ui.ed.addEventListener("beforeinput", onBeforeInput);
     ui.ed.addEventListener("input", function () {
+      hist.u++;
+      hist.r = 0;
+      fixQuotes();
       touched = true;
       changed();
     });
@@ -547,6 +552,7 @@
   // 以前的内容（HTML，学校读回的或者草稿）放进正文：去掉脚本和事件属性，图片换成「已经传好的图片」
   function setContent(html) {
     if (!root) return;
+    hist = { u: 0, r: 0 };
     var box = document.createElement("div");
     box.innerHTML = html || "";
     [].slice.call(box.querySelectorAll("script,style,iframe,object,embed,link,meta")).forEach(function (n) { n.parentNode.removeChild(n); });
@@ -903,18 +909,150 @@
       s.collapseToEnd();
     }
   }
+  var hist = { u: 0, r: 0 }; // 能撤销几步、能恢复几步（自己记）
   function exec(name, val) {
     restore();
     try { document.execCommand(name, false, val); } catch (e) {}
+    if (name === "undo") {
+      if (hist.u > 0) hist.u--;
+      hist.r++;
+    } else if (name === "redo") {
+      if (hist.r > 0) hist.r--;
+      hist.u++;
+    } else if (name !== "copy") {
+      hist.u++;
+      hist.r = 0;
+    }
+    fixQuotes();
     touched = true;
     onSel();
     changed();
   }
   function block(tag) {
     restore();
+    if (tag === "blockquote") {
+      if (inQuote()) {
+        unquote();
+        hist.u++;
+        hist.r = 0;
+        touched = true;
+        onSel();
+        changed();
+        return;
+      }
+      return exec("formatBlock", "blockquote");
+    }
     var cur = "";
     try { cur = String(document.queryCommandValue("formatBlock") || "").toLowerCase(); } catch (e) {}
     exec("formatBlock", cur === tag ? "div" : tag);
+  }
+
+  // ---- 引用：一个引用块里一行一个 <div>，回车是在引用里换行；挨着的引用合成一个（竖线连着）；
+  // 空行按回车跳出引用；光标在引用里再点「引用」，只把选中的几行（或当前这一行）移出来 ----
+  var BLOCK_RE = /^(DIV|P|H[1-6]|UL|OL|LI|TABLE|BLOCKQUOTE|HR|PRE)$/;
+  function elOf(n) { return n && (n.nodeType === 1 ? n : n.parentNode); }
+  function inQuote() {
+    var s2 = sel();
+    var e = s2 && s2.rangeCount ? elOf(s2.anchorNode) : null;
+    var q = e && e.closest && e.closest("blockquote");
+    return q && ui.ed.contains(q) ? q : null;
+  }
+  function caretSave() {
+    var s2 = sel();
+    if (!s2 || !s2.rangeCount) return null;
+    var r = s2.getRangeAt(0);
+    return [r.startContainer, r.startOffset, r.endContainer, r.endOffset];
+  }
+  function caretRestore(c) {
+    if (!c || !ui.ed.contains(c[0]) || !ui.ed.contains(c[2])) return;
+    try {
+      var r = document.createRange();
+      r.setStart(c[0], c[1]);
+      r.setEnd(c[2], c[3]);
+      var s2 = sel();
+      s2.removeAllRanges();
+      s2.addRange(r);
+    } catch (e) {}
+  }
+  function fixQuotes() {
+    if (!ui.ed) return;
+    var qs = [].slice.call(ui.ed.querySelectorAll("blockquote"));
+    if (!qs.length) return;
+    var c = caretSave();
+    qs.forEach(function (q) {
+      var run = null;
+      [].slice.call(q.childNodes).forEach(function (n) {
+        if (n.nodeType === 1 && BLOCK_RE.test(n.nodeName)) {
+          run = null;
+          return;
+        }
+        if (n.nodeType === 3 && !n.nodeValue.length) return;
+        if (!run) {
+          run = document.createElement("div");
+          q.insertBefore(run, n);
+        }
+        run.appendChild(n);
+        if (n.nodeName === "BR") run = null;
+      });
+    });
+    qs.forEach(function (q) {
+      if (!q.parentNode) return;
+      for (;;) {
+        var next = q.nextSibling;
+        while (next && next.nodeType === 3 && !/\S/.test(next.nodeValue)) next = next.nextSibling;
+        if (!next || next.nodeName !== "BLOCKQUOTE") break;
+        while (next.firstChild) q.appendChild(next.firstChild);
+        next.parentNode.removeChild(next);
+      }
+    });
+    caretRestore(c);
+  }
+  function unquote() {
+    var q = inQuote();
+    if (!q) return;
+    fixQuotes();
+    var s2 = sel();
+    var r = s2.getRangeAt(0);
+    var c = caretSave();
+    var lines = [].slice.call(q.children);
+    var picked = lines.filter(function (ln) { return r.intersectsNode(ln); });
+    if (!picked.length) picked = lines;
+    var last = lines.indexOf(picked[picked.length - 1]);
+    var after = document.createElement("blockquote");
+    lines.slice(last + 1).forEach(function (ln) { after.appendChild(ln); });
+    var ref = q.nextSibling;
+    picked.forEach(function (ln) { q.parentNode.insertBefore(ln, ref); });
+    if (after.firstChild) q.parentNode.insertBefore(after, ref);
+    if (!q.firstChild) q.parentNode.removeChild(q);
+    caretRestore(c);
+  }
+  // 引用里空的一行按回车：跳出引用
+  function onBeforeInput(e) {
+    if (e.inputType !== "insertParagraph" && e.inputType !== "insertLineBreak") return;
+    var s2 = sel();
+    if (!s2 || !s2.rangeCount || !s2.isCollapsed) return;
+    var q = inQuote();
+    if (!q) return;
+    var e0 = elOf(s2.anchorNode);
+    var line = e0.closest("div,p");
+    if (!line || line === q || !q.contains(line)) line = null;
+    if (/\S/.test((line || q).textContent) || (line || q).querySelector("img,.zh-img")) return;
+    e.preventDefault();
+    var out = document.createElement("div");
+    out.appendChild(document.createElement("br"));
+    if (line) line.parentNode.removeChild(line);
+    q.parentNode.insertBefore(out, q.nextSibling);
+    if (!/\S/.test(q.textContent) && !q.querySelector("img,.zh-img")) q.parentNode.removeChild(q);
+    var r = document.createRange();
+    r.setStart(out, 0);
+    r.collapse(true);
+    s2.removeAllRanges();
+    s2.addRange(r);
+    hist.u++;
+    hist.r = 0;
+    touched = true;
+    onSel();
+    changed();
   }
   function selectAll() {
     restore();
@@ -948,6 +1086,7 @@
       var on = false;
       if (inside) try {
         if (t.st) on = document.queryCommandState(t.st);
+        else if (t.block === "blockquote") on = !!inQuote();
         else if (t.block) on = String(document.queryCommandValue("formatBlock") || "").toLowerCase() === t.block;
       } catch (e) {}
       b.classList.toggle("on", !!on);
@@ -968,6 +1107,7 @@
     if (!s2 || !s2.rangeCount || !ui.ed.contains(s2.anchorNode)) return false;
     try {
       if (t.st) return document.queryCommandState(t.st);
+      if (t.block === "blockquote") return !!inQuote();
       if (t.block) return String(document.queryCommandValue("formatBlock") || "").toLowerCase() === t.block;
     } catch (e) {}
     return false;
@@ -1221,8 +1361,8 @@
   // 三列格子：撤销、恢复、全选、复制、剪切、粘贴
   function canDo(id) {
     var has = range && !range.collapsed && ui.ed.contains(range.startContainer);
-    var q = function (c) { try { return document.queryCommandEnabled(c); } catch (e) { return true; } };
-    if (id === "undo" || id === "redo") return q(id);
+    if (id === "undo") return hist.u > 0;
+    if (id === "redo") return hist.r > 0;
     if (id === "copy" || id === "cut") return !!has;
     if (id === "paste") return !!(navigator.clipboard && navigator.clipboard.readText);
     if (id === "clearall" || id === "selall") return !ui.ed.classList.contains("empty");
