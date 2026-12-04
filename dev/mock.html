@@ -34,7 +34,7 @@
 </head>
 <body>
 <div class="search">
-  学年 <select id="xnm"><option value="2026">2026-2027</option><option value="2025">2025-2026</option><option value="2024">2024-2025</option></select>
+  学年 <select id="xnm"></select>
   学期 <select id="xqm"><option value="3">1</option><option value="12">2</option></select>
   <button id="search_go" type="button">查询</button>
 </div>
@@ -43,6 +43,11 @@
 <script>
 (function () {
   var q = new URLSearchParams(location.search);
+  // 跟学校的正方一样：学年从新到旧排，里面有还没到的学年（2030-2031 …）
+  var xnmSel = document.getElementById("xnm");
+  for (var yr = 2030; yr >= 2018; yr--) xnmSel.add(new Option(yr + "-" + (yr + 1), String(yr)));
+  // 有课表数据的学期（kb-<学年>-<学期>.json），其他学期返回空列表
+  var HAVE = { "2026-3": 1, "2025-12": 1 };
   var term = (q.get("term") || "2026-3").split("-");
   document.getElementById("xnm").value = term[0];
   document.getElementById("xqm").value = term[1];
@@ -53,14 +58,17 @@
     var kb = document.getElementById("kb");
     window.__queryCount = (window.__queryCount || 0) + 1;
     var x = new XMLHttpRequest();
-    x.open("GET", "kb-" + xnm + "-" + xqm + ".json?xskbcx");
+    // 正方是 POST，学年学期在请求体里
+    x.open("POST", (HAVE[xnm + "-" + xqm] ? "kb-" + xnm + "-" + xqm : "kb-empty") + ".json?xskbcx");
+    x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
     kb.textContent = "";
     x.onload = function () {
-      kb.textContent = x.status === 200 ? "共 " + JSON.parse(x.responseText).kbList.length + " 门课" : "尚无您的课表";
+      var n = x.status === 200 ? JSON.parse(x.responseText).kbList.length : 0;
+      kb.textContent = n ? "共 " + n + " 门课" : "尚无您的课表";
     };
     // delay=毫秒：模拟教务响应慢（第一次加载不延迟）
     var delay = window.__queryCount > 1 ? parseInt(q.get("delay") || "0", 10) : parseInt(q.get("delay0") || "0", 10);
-    setTimeout(function () { x.send(); }, delay);
+    setTimeout(function () { x.send("xnm=" + xnm + "&xqm=" + xqm + "&kzlx=ck&xsdm="); }, delay);
   }
   document.getElementById("search_go").onclick = query;
 
@@ -114,11 +122,13 @@
   }
 
   window.addEventListener("load", function () {
+    // early=1：页面自己第一次查询在脚本注入之前就发出去了（脚本钩不到这次请求）
+    if (q.get("early")) query();
     // 真实 App：页面加载完（onPageFinished）注入脚本
     var s = document.createElement("script");
     s.src = "../patch/schedule_beautify.js";
     s.onload = function () {
-      setTimeout(query, 50);
+      if (!q.get("early")) setTimeout(query, 50);
       var wk = q.get("app");
       if (wk) setTimeout(function () {
         var ts = q.get("appts") ? new Date(q.get("appts")).getTime() : Date.now();
