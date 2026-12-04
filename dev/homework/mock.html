@@ -9,7 +9,8 @@
 <!-- 假的智慧学习「提交作业结果」页（#/mobEditor），只模拟交作业的 page.js 用到的东西（见 test-homework.mjs）：
      .mob-editor-box 上的 __vue__、组件里的 editType / tchTeachingActivityType / isSave / content / btnLoading /
      commonality / saveEditor() / $publicSingleFile() / $watch / $nextTick，登录凭证在 cookie 里。
-     参数：type=别的编辑用途  atype=PREVIEW 等  save=1（按钮是「保存」）  fail=1（提交失败）  old=以前的内容（HTML） -->
+     参数：type=别的编辑用途  atype=PREVIEW 等  save=1（按钮是「保存」）  fail=1（提交失败）  delay=提交接口多久回（毫秒）
+     old=以前的内容（HTML，学校异步读回） -->
 <div id="app"><div class="mob-editor-box">
   <p style="font-size:18px;padding:16px">提交作业结果（学校原来的页面）</p>
   <div class="vue-html5-editor" style="padding:16px;color:#c9c9c9">请输入正文…</div>
@@ -33,13 +34,30 @@
     activityTitleStr: function () { return "作业"; },
     $watch: function (k, fn) { watchers.push(fn); return function () { watchers = watchers.filter(function (f) { return f !== fn; }); }; },
     $nextTick: function (fn) { setTimeout(fn, 0); },
+    // 学校的提交接口（真的是 axios，code 不是 40001 就 reject 返回的数据）
+    $api: {
+      studySpaceSubmitContent: function (p) {
+        window.__submitted.push(p);
+        return new Promise(function (res, rej) {
+          setTimeout(function () {
+            if (q.get("fail") === "1") rej({ code: "50000", message: "服务器忙" });
+            else res({ code: "40001" });
+          }, +(q.get("delay") || 300));
+        });
+      }
+    },
+    // 跟学校的 saveEditor → studySpaceSubmit 一样：转圈，调接口，成功提示并返回上一页，失败不转圈
     saveEditor: function () {
+      var me = this;
       window.__saved.push(this.content);
       vm.btnLoading = true;
-      setTimeout(function () {
+      this.$api.studySpaceSubmitContent({ submitState: "SUBMITTED", tchTeachingActivityCode: "A1", textContent: encodeURIComponent(encodeURIComponent(this.content)) }).then(function () {
         vm.btnLoading = false;
-        if (q.get("fail") !== "1") history.back(); // 学校的：提交成功 → 返回上一页
-      }, 300);
+        history.back();
+      }).catch(function () {
+        vm.btnLoading = false;
+      });
+      void me;
     }
   };
   Object.defineProperty(vm, "content", {
@@ -50,6 +68,7 @@
   el.__vue__ = { $root: root };
   window.__vm = vm;
   window.__saved = [];
+  window.__submitted = [];
   document.cookie = "_yh_integration_cas_AccessToken=tok-123; path=/";
   if (q.get("old")) setTimeout(function () { vm.content = q.get("old"); }, 200); // 学校异步读回以前的内容
 </script>

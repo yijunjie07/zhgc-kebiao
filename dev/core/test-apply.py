@@ -96,6 +96,10 @@ try:
     body = cht[m:cht.index(".end method", m)]
     check("网页选文件：onShowFileChooser 开头先问 ZhgcPicker 一次（在 App 自己的代码前面）",
           cht.count(ap.CHOOSER_CALL) == 1 and ap.CHOOSER_CALL in body and body.index(ap.CHOOSER_CALL) < body.index('const-string v0, "webView"'))
+    comp = os.path.join(os.path.dirname(client), "UtsWebviewComponent.smali")
+    files.append(rel(comp))
+    ct3 = read(comp)
+    check("网页组件：注册 jsAndroid 后面接着注册 zhgcNative 一次", ct3.count(ap.BRIDGE_CALL) == 1 and ct3.index(ap.BRIDGE_ANCHOR) < ct3.index(ap.BRIDGE_CALL))
     mf = read(os.path.join(root, "AndroidManifest.xml"))
     check("AndroidManifest.xml 登记了相册多选的 ZhgcPickActivity 一次（不导出）",
           mf.count(ap.PICK_ACTIVITY) == 1 and 'android:exported="false"' in ap.PICK_ACTIVITY and mf.index(ap.PICK_ACTIVITY) < mf.index("</application>"))
