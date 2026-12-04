@@ -16,10 +16,18 @@ cd "$(dirname "$0")"
 CONF="${ZHGC_CONF:-local.conf}"
 UPDATE_URL="${UPDATE_URL:-}"
 if [ -f "$CONF" ]; then case "$CONF" in /*) . "$CONF" ;; *) . "./$CONF" ;; esac; fi
-# 补丁编号：打包时间，越新越大；手机上比这个数决定要不要更新
 export UPDATE_URL
-export PATCH_BUILD="$(date +%Y%m%d%H%M)"
-export PATCH_VER="$(date '+%m-%d %H:%M')${PATCH_LABEL:+ $PATCH_LABEL}"
+# 版本号：仓库根目录的 VERSION（比如 1.0.0）。改了 App 就加一：修 bug 加第三位，加功能加第二位。
+# 测试版（PATCH_LABEL=测试版）显示成「v1.1.0 测试版」
+PATCH_SEMVER="$(tr -d ' \r\n' < VERSION 2>/dev/null || true)"
+if ! [[ "$PATCH_SEMVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "VERSION 里的版本号不对：「${PATCH_SEMVER}」（要像 1.0.0）"; exit 1
+fi
+export PATCH_SEMVER
+if [ -n "${PATCH_LABEL:-}" ]; then export PATCH_PRE=1; else export PATCH_PRE=0; fi
+export PATCH_VER="v${PATCH_SEMVER}${PATCH_LABEL:+ $PATCH_LABEL}"
+# 打包编号：打包时间（到秒）。版本号一样时手机比这个，所以测试版改几次、忘了改版本号都照样能更新
+export PATCH_BUILD="$(date +%Y%m%d%H%M%S)"
 
 BASE_APK="${1:-base.apk}"
 KEYSTORE="${KEYSTORE:-local-patch.keystore}"

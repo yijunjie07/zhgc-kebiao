@@ -60,14 +60,16 @@ App 的日历接口能拿到周次，但要按这个顺序：
 ## 一键更新（可选，见 server/README.md）
 
 - 服务器上的容器（`server/server.py`）每 3 分钟 `git ls-remote` 看一次仓库：`main` → 正式版（`www/latest.json`），`test` → 测试版（`www/test/latest.json`，版本后面带「测试版」，`apk` 写成 `test/…`）。打包就是在容器里跑仓库的 `build.sh`，环境变量传 `UPDATE_URL`（= `PUBLIC_URL`）、签名文件、`PATCH_LABEL`。`test` 跟 `main` 是同一个提交（已经合并）时撤下测试版。
-- 只在 `PUBLIC_URL` 的路径下面提供文件，路径就是访问口令。
+- 只在 `PUBLIC_URL` 的路径下面提供文件，路径就是访问口令。首页（`server/page.html`）每几秒读一次 `status.json`，显示正在做什么、上次检查的结果、两个版本、打包失败的原因（完整日志在 `logs/…`）；「马上检查」是 `POST check`。
+- **什么时候重新打包**：拉到新提交后算「打包输入指纹」：git 里会进 App 的文件（除了 `docs/`、`dev/`、`server/`、`.github/`、`*.md`、`LICENSE`、`.gitignore`、`local.conf.example`，别的都算，包括以后新加的）+ 原版 APK + 打包设置（`PUBLIC_URL`、签名文件、别名、apktool 版本）。跟上次打包的一样就不打，只在页面上写一句；测试版的指纹跟正式版一样也不单独出。同一个指纹打包失败过不会反复重试，点「马上检查」会再试一次。
 
 - `local.conf` 里有 `UPDATE_URL` 时，`apply.py` 把 `patch/app_update.js` 插到 `app-service.js` 最前面（`/*YHKJ-UPD-START*/…END*/`），定义全局的 `__YHKJ_UPD__`，再改「我的 → 关于」页（`packagesMy/my/aboutApp`，组件里的响应式对象叫 `o`）两处：
   - `showModal:()=>{n.value.open("about")}`（点「检查更新」）→ 调 `__YHKJ_UPD__.click(o)`
   - `o.versionName=e.appWgtVersion,`（打开页面时设版本号）→ 后面加 `__YHKJ_UPD__.mount(o)`
   - 状态都写在 `o.versionName` 里（页面显示「版本：V」+ 它），不弹窗。
 - 下载、安装用 App 自带的 `plus.downloader.createDownload(…, {filename:"_doc/update/"})` 和 `plus.runtime.install`，跟 App 自己的升级（`components/changeVersion.vue`）一样。App 有 `REQUEST_INSTALL_PACKAGES` 权限，`usesCleartextTraffic="true"`，所以服务器用 http 就行。
-- 补丁编号 = 打包时间 `yyyymmddHHMM`，手机同时问 `latest.json` 和 `test/latest.json`，比 `build`，装大的那个。`_doc/update/` 里已经装上的旧安装包（编号 ≤ 自己）打开关于页时删掉。
+- **版本号**：仓库根目录的 `VERSION`（`1.0.0` 这样）。改了 App 就加一：修 bug 加第三位，加功能加第二位。测试版显示「v1.1.0 测试版」。关于页写「补丁 v1.0.0」，网页上另外显示打包时间。
+- **新旧怎么比**：手机同时问 `latest.json` 和 `test/latest.json`，比 `[主, 次, 修订, 正式版 1 / 测试版 0, 打包编号]`，装比自己新的里面最新的。打包编号 = 打包时间 `yyyymmddHHMMSS`。所以：版本号大的优先；同一个版本号，正式版比测试版新；再一样比打包时间（测试版改了几次、忘了改版本号都能更新）。测试的时候 `test` 分支要先把版本号加一，不然装着正式版的手机不会更新到测试版（服务器首页会提醒）。`_doc/update/` 里已经装上的旧安装包（编号 ≤ 自己）打开关于页时删掉。
 - 安全靠安卓的签名校验：只有同一个 `local-patch.keystore` 签的 APK 能覆盖安装。
 
 ## 界面约定

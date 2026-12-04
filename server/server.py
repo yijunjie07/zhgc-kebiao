@@ -48,11 +48,23 @@ WWW = os.path.join(DATA, "www")
 LOGS = os.path.join(DATA, "logs")
 STATE_FILE = os.path.join(DATA, "state.json")
 CHANNEL_NAME = {"stable": "正式版", "test": "测试版"}
+# 这些不会进 App：提交只改了它们，就不重新打包（也就不会让手机白更新一次）。
+# 别的文件都算会影响 App，包括以后新加的：宁可多打一次，也不漏打。
+NOT_IN_APP_DIRS = ("docs/", "dev/", "server/", ".github/")
+NOT_IN_APP_FILES = ("LICENSE", ".gitignore", "local.conf.example")
 APK_RE = re.compile(r"zhgc-kebiao-\d+\.apk")
 
 lock = threading.Lock()
 wake = threading.Event()
-state = {"channels": {}, "last_check": "", "error": "", "building": "", "base_version": "", "school_version": ""}
+STARTED = time.time()
+# phase：""（空闲）/ "checking"（在看 GitHub）/ "building"（在打包 building 这个版本）
+state = {"channels": {}, "last_check": "", "last_check_ts": 0, "next_check": 0, "last_result": "", "error": "",
+         "phase": "", "phase_since": 0, "building": "", "base_version": "", "school_version": ""}
+results = []  # 这一轮检查做了什么，检查完写进 state["last_result"]
+
+
+def set_phase(phase, building=""):
+    state.update(phase=phase, building=building, phase_since=time.time())
 
 
 def log(msg):
@@ -64,7 +76,10 @@ def now():
 
 
 def chan(ch):
-    return state["channels"].setdefault(ch, {"commit": "", "base": "", "error": "", "log": "", "built_at": ""})
+    # head：分支上最新的提交；commit / fp：上次打包（成功或失败）用的提交和输入指纹；
+    # base / env：上次看的时候原版 APK、打包设置的指纹；note：没打包的原因
+    return state["channels"].setdefault(ch, {"head": "", "commit": "", "fp": "", "base": "", "env": "", "error": "",
+                                             "note": "", "log": "", "built_at": ""})
 
 
 def save_state():
@@ -81,7 +96,7 @@ def load_state():
             state.update(json.load(f))
     except (OSError, ValueError):
         pass
-    state["building"] = ""
+    state.update(building="", phase="")
 
 
 def www_dir(ch):
@@ -157,6 +172,36 @@ def remote_heads():
     return heads
 
 
+def in_app(path):
+    return not (path.startswith(NOT_IN_APP_DIRS) or path in NOT_IN_APP_FILES or path.endswith(".md"))
+
+
+_apktool_ver = None
+
+
+def env_fp():
+    """打包设置的指纹：地址、签名文件、别名、apktool 版本。改了任何一样都要重新打包。"""
+    global _apktool_ver
+    if _apktool_ver is None:
+        try:
+            _apktool_ver = run(["apktool", "--version"], timeout=60).strip()
+        except Exception:
+            _apktool_ver = ""
+    raw = json.dumps([PUBLIC_URL, KS_ALIAS, sha256_file(KEYSTORE), _apktool_ver])
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def input_fp(base_sha, env):
+    """这次打包会用到的东西的指纹：会进 App 的代码文件（git 里的内容哈希）+ 原版 APK + 打包设置。"""
+    files = []
+    for line in run(["git", "-C", REPO, "ls-files", "-s"]).splitlines():
+        meta, _, path = line.partition("\t")
+        if in_app(path):
+            files.append(meta.split()[1] + " " + path)
+    raw = "\n".join(sorted(files) + [base_sha, env])
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
 def checkout(branch):
     if not os.path.isdir(os.path.join(REPO, ".git")):
         shutil.rmtree(REPO, ignore_errors=True)
@@ -170,15 +215,25 @@ def checkout(branch):
     return run(["git", "-C", REPO, "rev-parse", "HEAD"]).strip()
 
 
-def build(ch, branch, base_sha):
+def short_error(out):
+    """打包日志里最后几行有用的（去掉进度和 ✓ 那些），给页面上显示；完整的看日志文件。"""
+    keep = []
+    for line in out.strip().splitlines():
+        t = line.strip()
+        if not t or t.startswith(("✓", "[", "打补丁（", "WARNING", "- 没设置")):
+            continue
+        keep.append(t)
+    return "\n".join(keep[-3:]) or "（没有输出）"
+
+
+def build(ch, branch, sha, fp):
+    """打包已经 checkout 好的 sha。"""
     c = chan(ch)
-    sha = ""
-    state["building"] = f"{CHANNEL_NAME[ch]}（{branch}）"
+    set_phase("building", CHANNEL_NAME[ch])
     save_state()
     os.makedirs(LOGS, exist_ok=True)
     logfile = os.path.join(LOGS, f"{time.strftime('%Y%m%d-%H%M%S')}-{ch}.log")
     try:
-        sha = checkout(branch)
         log(f"打包 {CHANNEL_NAME[ch]}：{branch} {sha[:7]}")
         env = dict(os.environ, UPDATE_URL=PUBLIC_URL, KEYSTORE=KEYSTORE, KS_ALIAS=KS_ALIAS, KS_PASS=KS_PASS,
                    BUILD_TOOLS=BUILD_TOOLS, ZHGC_CONF="/nonexistent",
@@ -188,7 +243,7 @@ def build(ch, branch, base_sha):
         with open(logfile, "w", encoding="utf-8") as f:
             f.write(p.stdout)
         if p.returncode != 0:
-            raise RuntimeError("build.sh 失败，看日志：" + "\n".join(p.stdout.strip().splitlines()[-12:]))
+            raise RuntimeError("build.sh 失败：" + short_error(p.stdout))
         info_path = os.path.join(REPO, "dist", "latest.json")
         apk = os.path.join(REPO, "dist", "zhgc-kebiao.apk")
         if not os.path.isfile(info_path):
@@ -204,15 +259,16 @@ def build(ch, branch, base_sha):
                 state["base_version"] = m.group(1) if m else ""
         except OSError:
             pass
-        c.update(commit=sha, base=base_sha, error="", log=os.path.basename(logfile), built_at=now())
+        c.update(commit=sha, fp=fp, error="", note="", log=os.path.basename(logfile), built_at=now())
         log(f"✓ 发布 {CHANNEL_NAME[ch]} {info['version']}（{info['build']}）")
+        results.append(f"打包了{CHANNEL_NAME[ch]}")
     except Exception as e:
-        # 记下失败的提交，同一个提交不反复打包；有新提交或者点「马上检查」会再试
-        c.update(commit=sha or c.get("commit", ""), base=base_sha, error=str(e)[-1500:],
-                 log=os.path.basename(logfile), built_at=now())
+        # 记下失败时的指纹：打包用的东西没变就不反复打包；有会影响 App 的新提交，或者点「马上检查」会再试
+        c.update(commit=sha, fp=fp, error=str(e)[-1500:], note="", log=os.path.basename(logfile), built_at=now())
         log(f"✗ {CHANNEL_NAME[ch]}：{e}")
+        results.append(f"{CHANNEL_NAME[ch]}打包失败")
     finally:
-        state["building"] = ""
+        set_phase("checking")
         prune_logs()
         save_state()
 
@@ -223,7 +279,11 @@ def publish(ch, info, apk, branch, sha):
     name = info["apk"]
     shutil.copyfile(apk, os.path.join(d, name + ".tmp"))
     os.replace(os.path.join(d, name + ".tmp"), os.path.join(d, name))
-    info = dict(info, channel=ch, branch=branch, commit=sha[:7])
+    try:
+        message = run(["git", "-C", REPO, "log", "-1", "--format=%s"]).strip()[:120]
+    except Exception:
+        message = ""
+    info = dict(info, channel=ch, branch=branch, commit=sha[:7], message=message)
     if ch == "test":
         info["apk"] = "test/" + name  # 地址相对 PUBLIC_URL
     tmp = os.path.join(d, "latest.json.tmp")
@@ -237,11 +297,12 @@ def publish(ch, info, apk, branch, sha):
             os.remove(os.path.join(d, old))
 
 
-def unpublish(ch):
+def unpublish(ch, why):
     path = os.path.join(www_dir(ch), "latest.json")
     if os.path.exists(path):
         os.remove(path)
-        log(f"撤下{CHANNEL_NAME[ch]}")
+        log(f"撤下{CHANNEL_NAME[ch]}：{why}")
+        results.append(f"撤下了{CHANNEL_NAME[ch]}（{why}）")
 
 
 def prune_logs():
@@ -261,95 +322,124 @@ def check_once():
     ensure_base()
     heads = remote_heads()
     base_sha = sha256_file(BASE_APK)
+    env = env_fp()
     for ch, branch in BRANCHES.items():
         if not branch:
             continue
+        c = chan(ch)
         sha = heads.get(branch)
         if not sha:
             if ch == "test":
-                unpublish(ch)
-                chan(ch).update(commit="", error="")
+                unpublish(ch, f"仓库里没有 {branch} 分支了")
+                c.update(head="", fp="", error="", note="")
             else:
-                chan(ch)["error"] = f"仓库里没有 {branch} 分支"
+                c["error"] = f"仓库里没有 {branch} 分支"
             continue
-        c = chan(ch)
         if ch == "test" and sha == heads.get(BRANCHES["stable"]):
-            # test 跟 main 一样（已经合并了）：不用单独的测试版
-            unpublish(ch)
-            c.update(commit=sha, base=base_sha, error="")
+            # test 跟 main 是同一个提交（已经合并了）：不用单独的测试版
+            unpublish(ch, "已经合并进正式版")
+            c.update(head=sha, fp="", error="", note="跟正式版是同一个提交，不单独出测试版")
             continue
-        if c["commit"] == sha and c["base"] == base_sha and (published(ch) or c["error"]):
+        # 分支、原版 APK、打包设置都没变：什么都不用做
+        if (c.get("head") == sha and c.get("base") == base_sha and c.get("env") == env
+                and (published(ch) or c.get("error") or c.get("note"))):
             continue
-        build(ch, branch, base_sha)
+        sha = checkout(branch)
+        fp = input_fp(base_sha, env)
+        c.update(head=sha, base=base_sha, env=env)
+        if ch == "test":
+            st = chan("stable")
+            if fp == st.get("fp") and not st.get("error") and published("stable"):
+                # test 只比 main 多改了文档之类：打出来跟正式版一样，不单独出测试版
+                unpublish(ch, "跟正式版一样")
+                c.update(fp=fp, error="", note=f"{sha[:7]} 打包用的东西跟正式版一样，不单独出测试版")
+                log(f"{CHANNEL_NAME[ch]}：{c['note']}")
+                results.append("测试版跟正式版一样，不单独出")
+                continue
+        if fp == c.get("fp") and (published(ch) or c.get("error")):
+            c["note"] = f"最新提交 {sha[:7]} 只改了不影响 App 的文件，没重新打包"
+            log(f"{CHANNEL_NAME[ch]}：{c['note']}")
+            results.append(f"{CHANNEL_NAME[ch]}的新提交只改了文档之类，没重新打包")
+            continue
+        build(ch, branch, sha, fp)
 
 
 def loop():
     while True:
+        results.clear()
+        set_phase("checking")
+        state["error"] = ""
         try:
-            state["error"] = ""
             check_once()
         except Exception as e:
             state["error"] = str(e)[-800:]
             log(f"✗ {e}")
-        state["last_check"] = now()
+        t = time.time()
+        state.update(last_check=now(), last_check_ts=t, next_check=t + POLL,
+                     last_result="出错了" if state["error"] else ("，".join(results) or "没有新提交"))
+        set_phase("")
         save_state()
         wake.wait(POLL)
         if wake.is_set():
-            # 点了「马上检查」：同一个提交打包失败过的也重试一次
+            # 点了「马上检查」：打包失败过的，打包用的东西没变也重试一次
             for c in state["channels"].values():
                 if c.get("error"):
-                    c["commit"] = ""
+                    c.update(head="", fp="")
         wake.clear()
 
 
 # ---------------- HTTP ----------------
-PAGE = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>补丁更新</title>
-<style>
-body{{font:15px/1.6 -apple-system,"PingFang SC",sans-serif;margin:0;padding:16px;color:#1c1c1e;background:#fff;max-width:560px}}
-h1{{font-size:20px;margin:4px 0 12px}} h2{{font-size:16px;margin:20px 0 4px}}
-.m{{color:#8e8e93;font-size:13px}} .err{{color:#d70015;white-space:pre-wrap;font-size:13px}}
-a.btn,button{{display:inline-block;margin-top:6px;padding:8px 14px;border:0;border-radius:8px;background:#2f6fec;color:#fff;font-size:15px;text-decoration:none}}
-button{{background:#e5e5ea;color:#1c1c1e}}
-</style></head><body>
-<h1>智慧重工程补丁 · 更新</h1>
-<div class="m">App 里「我的 → 关于 → 检查更新」从这里拉新版。第一次装：在手机浏览器里打开这个页面，下载正式版安装包。</div>
-{channels}
-<h2>服务器</h2>
-<div class="m">最近检查：{last_check}{building}<br>学校 App：打包用 {base_version}，官网最新 {school_version}</div>
-{error}
-<form method="post" action="check"><button>马上检查</button></form>
-</body></html>"""
+PAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.html")
+LOG_RE = re.compile(r"logs/(\d{8}-\d{6}-(?:stable|test)\.log)")
 
 
-def render_page():
-    parts = []
+def safe_repo():
+    """仓库地址去掉里面可能带的账号密码再给页面看。"""
+    u = urlsplit(REPO_URL)
+    if u.scheme and u.netloc:
+        return u.hostname + (f":{u.port}" if u.port else "") + u.path
+    return REPO_URL
+
+
+def semver_tuple(v):
+    try:
+        return tuple(int(x) for x in str(v).split("."))
+    except ValueError:
+        return (0, 0, 0)
+
+
+def status_view():
+    """给页面用的状态（不含签名、指纹这些）。"""
+    chans = []
+    stable_info = published("stable")
     for ch in ("stable", "test"):
         if not BRANCHES.get(ch):
             continue
-        info = published(ch)
         c = state["channels"].get(ch, {})
-        s = f"<h2>{CHANNEL_NAME[ch]}（{html.escape(BRANCHES[ch])} 分支）</h2>"
-        if info:
-            s += (f"<div>补丁 {html.escape(str(info.get('version')))} · {html.escape(str(info.get('commit')))}"
-                  f" · {int(info.get('size', 0)) // 1048576} MB</div>"
-                  f"<a class='btn' href='{html.escape(info['apk'])}'>下载安装包</a>")
-        else:
-            s += "<div class='m'>还没有</div>"
-        if c.get("error"):
-            s += f"<div class='err'>上次打包失败（{html.escape(c.get('built_at', ''))}）：{html.escape(c['error'])}</div>"
-        parts.append(s)
-    school = state.get("school_version") or "?"
-    base = state.get("base_version") or "?"
-    if school != "?" and base != "?" and school.lstrip("Vv") != base:
-        school += "（有新版本：补丁可能要更新，删掉 data/base.apk 再点马上检查就会用新版打包）"
-    return PAGE.format(
-        channels="".join(parts),
-        last_check=html.escape(state.get("last_check") or "还没有"),
-        building=html.escape(f" · 正在打包{state['building']}" if state.get("building") else ""),
-        base_version=html.escape(base), school_version=html.escape(school),
-        error=f"<div class='err'>{html.escape(state['error'])}</div>" if state.get("error") else "",
-    ).encode("utf-8")
+        info = published(ch)
+        chans.append({
+            "id": ch, "name": CHANNEL_NAME[ch], "branch": BRANCHES[ch],
+            "published": {k: info.get(k) for k in ("version", "semver", "prerelease", "build", "commit", "message", "size",
+                                                    "time", "apk")} if info else None,
+            "note": c.get("note", ""), "error": c.get("error", ""), "built_at": c.get("built_at", ""),
+            "log": c.get("log", ""), "warn": "",
+        })
+        # 测试版的版本号不比正式版大：装了正式版的手机不会更新到这个测试版
+        if ch == "test" and info and stable_info and info.get("semver") and stable_info.get("semver") \
+                and semver_tuple(info["semver"]) <= semver_tuple(stable_info["semver"]):
+            chans[-1]["warn"] = (f"测试版的版本号 v{info['semver']} 不比正式版 v{stable_info['semver']} 大，"
+                                 "装了正式版的手机不会更新到它。测试的时候先把 VERSION 里的版本号加一。")
+    try:
+        free = shutil.disk_usage(DATA).free
+    except OSError:
+        free = 0
+    return {
+        "now": time.time(), "started": STARTED, "phase": state.get("phase", ""), "phase_since": state.get("phase_since", 0),
+        "building": state.get("building", ""), "last_check_ts": state.get("last_check_ts", 0),
+        "next_check": state.get("next_check", 0), "last_result": state.get("last_result", ""),
+        "error": state.get("error", ""), "poll": POLL, "repo": safe_repo(), "base_version": state.get("base_version", ""),
+        "school_version": state.get("school_version", ""), "disk_free": free, "channels": chans,
+    }
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -382,10 +472,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(301, b"", head=head, extra={"Location": PREFIX})
             return self.send(404, b"not found", head=head)
         if rel in ("", "index.html"):
-            return self.send(200, render_page(), "text/html; charset=utf-8", head, {"Cache-Control": "no-store"})
+            with open(PAGE_FILE, "rb") as f:
+                return self.send(200, f.read(), "text/html; charset=utf-8", head, {"Cache-Control": "no-store"})
         if rel == "status.json":
-            body = json.dumps(state, ensure_ascii=False, indent=2).encode("utf-8")
+            body = json.dumps(status_view(), ensure_ascii=False).encode("utf-8")
             return self.send(200, body, "application/json; charset=utf-8", head, {"Cache-Control": "no-store"})
+        m = LOG_RE.fullmatch(rel)
+        if m:
+            path = os.path.join(LOGS, m.group(1))
+            if not os.path.isfile(path):
+                return self.send(404, "日志已经清掉了".encode("utf-8"), head=head)
+            with open(path, "rb") as f:
+                return self.send(200, f.read(), "text/plain; charset=utf-8", head, {"Cache-Control": "no-store"})
         m = re.fullmatch(r"(test/)?(latest\.json|zhgc-kebiao-\d+\.apk)", rel)
         if not m:
             return self.send(404, b"not found", head=head)
@@ -406,6 +504,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.rel() != "check":
             return self.send(404, b"not found")
         wake.set()
+        if "application/json" in (self.headers.get("Accept") or ""):
+            return self.send(200, b'{"ok":true}', "application/json; charset=utf-8")
         self.send(303, b"", extra={"Location": PREFIX})
 
 

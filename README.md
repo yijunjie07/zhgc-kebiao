@@ -90,6 +90,7 @@ patch/
   release_info.py        生成一键更新用的 dist/latest.json
 build.sh                 原版 APK → 解包 → 打补丁 → 打包 → 对齐 → 签名
 server/                  一键更新的服务器（Docker）：自己拉代码打包，给 App 提供新版
+VERSION                  补丁的版本号（改了 App 就加一）
 local.conf.example       在 Mac 上打包时也要一键更新的话，写更新地址（复制成 local.conf）
 dev/                     本地模拟页、预览、截图脚本、测试
 docs/NOTES.md            技术笔记
