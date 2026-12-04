@@ -56,6 +56,10 @@ adb install -r dist/zhgc-kebiao.apk
 - 第一次运行会在根目录生成签名文件 `local-patch.keystore`。**以后一直用它**，换了签名手机上就没法覆盖安装；别删，也别提交。
 - 签名跟官方版不一样，第一次装要先卸载官方版（要重新登录）。
 
+### 补丁开关
+
+App 里 **我的 → 关于 → 补丁功能**，一键打开 / 关闭所有功能补丁：关掉以后课表页是学校原来的样子，再打开就恢复。补丁版本、检查更新和开关本身一直都在。
+
 ### 一键更新（可选）
 
 有自己的服务器的话，可以在上面跑一个 Docker 容器：它自己从 GitHub 拉代码打包（`main` 分支是正式版，`test` 分支是测试版），手机上 **我的 → 关于 → 检查更新** 就能装新版，不用再传安装包。见 [server/README.md](server/README.md)。
@@ -86,7 +90,7 @@ patch/
   SchedulePatch.smali    注入器：读 assets 里的脚本，evaluateJavascript 进网页
   webpage_week.js        插进 App webPage.js：打开课表时向学校校历要本周
   app_update.js          插进 App app-service.js：「我的 → 关于」里的一键更新（可选）
-  delta/ZhgcDelta.java   增量更新：手机上用已装的 APK + 补丁还原新版（smali/ 是它生成的）
+  java/                  我们的 Java 类：ZhgcSwitch 补丁开关、ZhgcDelta 增量更新（smali/ 是 dev/make-smali.sh 生成的）
   apply.py               把上面这些打进 apktool 解包目录
   release_info.py        生成一键更新用的 dist/latest.json
 build.sh                 原版 APK → 解包 → 打补丁 → 打包 → 对齐 → 签名

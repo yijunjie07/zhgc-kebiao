@@ -55,12 +55,12 @@ node dev/shot.mjs 'now=2026-12-03T14:20&app=14' /tmp/kb click:#ykb-wk-next text:
 
 ```bash
 node dev/test-webpage-week.mjs   # patch/webpage_week.js：地址、签名、各种返回、算周次
-node dev/test-app-update.mjs     # patch/app_update.js：检查、版本号比较、增量更新、出错、清旧安装包
-python3 dev/test-delta.py        # 增量补丁：server/zdelta.py 生成/还原，patch/delta/ZhgcDelta.java 还原，patch/smali/ 是不是最新
+node dev/test-app-update.mjs     # patch/app_update.js：检查、版本号比较、增量更新、补丁开关、出错、清旧安装包
+python3 dev/test-delta.py        # 增量补丁：server/zdelta.py 生成/还原，patch/java/ZhgcDelta.java 还原，patch/smali/ 是不是最新
 python3 dev/test-delta.py 旧.apk 新.apk   # 再拿两个真的 APK 测一遍，打印补丁大小
 ```
 
-改了 `patch/delta/ZhgcDelta.java` 以后运行 `./dev/make-delta-smali.sh`，重新生成 `patch/smali/`（要 JDK、Android build-tools、apktool），一起提交。
+改了 `patch/java/` 里的 Java（补丁开关、增量更新）以后运行 `./dev/make-smali.sh`，重新生成 `patch/smali/`（要 JDK、Android SDK 的 build-tools 和 platforms、apktool），一起提交。
 
 更新服务器（`server/server.py`）不用 Docker 也能在本机跑，见 [server/README.md](../server/README.md) 最后一节。
 

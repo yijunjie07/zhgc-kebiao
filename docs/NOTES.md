@@ -57,6 +57,17 @@ App 的日历接口能拿到周次，但要按这个顺序：
   - 消息会进 `javascript:` 地址，所以不能有 `'` `"` `\` `%` `#` 和换行。
 - App 只在**网页标题变化**（`onReceivedTitle`）而且标题里有「课表」时才会去要周次、发消息。注入时机比标题晚，第一次的消息可能丢，所以：App 那边会在 0.8/2.5/5/9 秒各发一次；网页这边如果今天还没收到，会在标题末尾加或去掉一个零宽字符（U+200B），让 App 再发一次（`requestWeekFromApp`）。
 
+## 补丁开关
+
+- 「我的 → 关于」里「检查更新」下面一行「补丁功能」开关，一键打开 / 关闭**所有功能补丁**：关掉以后课表页是学校原来的样子（注入器不注入），也不向校历要周次。下次进课表页生效。
+- 补丁版本、检查更新和这个开关本身不归它管：关掉了照样能更新，也能再打开。
+- 状态存在 SharedPreferences `zhgc_patch` 的 `enabled`（默认 `true`，读不到也当打开），Java 类 `com.zhgc.kebiao.ZhgcSwitch`（`patch/java/ZhgcSwitch.java`）：
+  - 注入器 `SchedulePatch.smali` 一开头调 `ZhgcSwitch.enabled(WebView)`，关着就 `return`；
+  - `webpage_week.js`、`app_update.js` 用 `plus.android.importClass("com.zhgc.kebiao.ZhgcSwitch")` 调 `enabled(Context)` / `set(Context, boolean)`（Context 用 `plus.android.runtimeMainActivity()`），出错都当开着。
+- 开关那一行是 `apply.py` 插在「关于」页「检查更新」那一行后面的（`ABOUT_ROW`），写法照抄 App 自己别的页面的 `createElementVNode("switch", …, null, 40, ["checked","onChange"])`，状态在 `o.zhgcOn`。
+- **以后加新的功能补丁，开始干活前都要先看这个开关。**
+- 我们的 Java 类（`patch/java/`）不管有没有设置 `UPDATE_URL` 都会放进 App（注入器要用开关）；改了 Java 要运行 `dev/make-smali.sh` 重新生成 `patch/smali/`。
+
 ## 一键更新（可选，见 server/README.md）
 
 - 服务器上的容器（`server/server.py`）每 3 分钟 `git ls-remote` 看一次仓库：`main` → 正式版（`www/latest.json`），`test` → 测试版（`www/test/latest.json`，版本后面带「测试版」，`apk` 写成 `test/…`）。打包就是在容器里跑仓库的 `build.sh`，环境变量传 `UPDATE_URL`（= `PUBLIC_URL`）、签名文件、`PATCH_LABEL`。`test` 跟 `main` 是同一个提交（已经合并）时撤下测试版。
@@ -70,9 +81,9 @@ App 的日历接口能拿到周次，但要按这个顺序：
 - **每次打包会变的东西**（更新地址、版本号、打包编号）写在 `www/zhgc-patch.json`，`app_update.js` 运行时用 `plus.io` 读 `_www/zhgc-patch.json`。别再写进 `app-service.js`：它压缩后将近 1 MB，每次都变的话增量补丁就大了。
 - **增量更新**：
   - 服务器（`server/zdelta.py`）发布新版时，给 `www/`、`www/test/` 里留着的最近 6 个旧安装包各做一个补丁 `patches/<旧包 SHA-256 前 16 位>-<编号>.zdelta`，生成完自己还原一遍核对，写进 `latest.json` 的 `patches`（旧包 SHA-256 → 文件、大小）。
-  - 格式 ZDLT1（APK 是 zip，按文件比）：一样的文件写成「从旧包复制」，变了的文件、签名块、目录写成新内容（zlib）。详细见 `patch/delta/ZhgcDelta.java` 开头。
+  - 格式 ZDLT1（APK 是 zip，按文件比）：一样的文件写成「从旧包复制」，变了的文件、签名块、目录写成新内容（zlib）。详细见 `patch/java/ZhgcDelta.java` 开头。
   - 手机上：`plus.android.importClass("com.zhgc.kebiao.ZhgcDelta")`，`runtimeMainActivity().getPackageCodePath()` 拿到已装的 APK，后台算 SHA-256（`hashAsync` / `selfSha`），有对应补丁就下补丁，`applyAsync` 后台还原到 `_doc/update/zhgc-kebiao-<编号>.apk`，`status()` 是 `ok` 才安装。哪一步不行都改为下完整安装包。
-  - Java 类的源码是 `patch/delta/ZhgcDelta.java`，改了要运行 `dev/make-delta-smali.sh`（javac → d8 → apktool 反编译）重新生成 `patch/smali/`，一起提交。`apply.py` 把它放进 `MyWebViewClient` 所在的 smali 目录（classes3）。
+  - Java 类的源码是 `patch/java/ZhgcDelta.java`，改了要运行 `dev/make-smali.sh`（javac → d8 → apktool 反编译）重新生成 `patch/smali/`，一起提交。`apply.py` 把它放进 `MyWebViewClient` 所在的 smali 目录（classes3）。
   - 大小（5 Mbps）：只改课表页约 190 KB（0.3 秒）；改了 `app_update.js` / `webpage_week.js` 约 1 MB；改了 smali 约 2.5 MB（classes3.dex 整个变）；完整包 37 MB（1 分钟）。apktool 每次打包都把当前时间写进文件头，所以 1000 多个文件头总是不一样，占了补丁里大约 50 KB。
 - 下载、安装用 App 自带的 `plus.downloader.createDownload(…, {filename:"_doc/update/"})` 和 `plus.runtime.install`，跟 App 自己的升级（`components/changeVersion.vue`）一样。App 有 `REQUEST_INSTALL_PACKAGES` 权限，`usesCleartextTraffic="true"`，所以服务器用 http 就行。
 - **版本号**：仓库根目录的 `VERSION`（`1.0.0` 这样）。改了 App 就加一：修 bug 加第三位，加功能加第二位。测试版显示「v1.1.0 测试版」。关于页写「补丁 v1.0.0」，网页上另外显示打包时间。
@@ -98,7 +109,7 @@ App 的日历接口能拿到周次，但要按这个顺序：
 2. `apply.py` 报「出现 0 次」时，用 `build/decoded/` 里新解包出来的文件找新的插入位置：
    - **smali**：`smali*/uts/sdk/modules/appWebview/MyWebViewClient.smali` 里 `onPageFinished` 开头的 `invoke-super`。
    - **webPage.js**：搜 `getEvaluateData(`，里面处理 `i.name==="title"` 的那段（会调 `uni.setNavigationBarTitle`）。把 `apply.py` 里的 `WEB_ANCHOR` 改成新的写法。
-   - **app-service.js**（一键更新）：搜 `aboutApp-version`，找关于页组件里的 `showModal` 和 `o.versionName=e.appWgtVersion`，改 `apply.py` 里的 `ABOUT_CLICK`、`ABOUT_MOUNT`。
+   - **app-service.js**（一键更新、补丁开关）：搜 `aboutApp-version`，找关于页组件里的 `showModal`、`o.versionName=e.appWgtVersion` 和「检查更新」那一行，改 `apply.py` 里的 `ABOUT_CLICK`、`ABOUT_MOUNT`、`ABOUT_ROW`。
 3. 压缩后的变量名可能变，要同步改 `webpage_week.js`：
    - 标题事件对象（现在是 `i`）、页面组件（`t`，`t.$refs.webViewRef`）
    - 接口地址表（`re`，里面有 `todaySchedule`、`getComponentList`）

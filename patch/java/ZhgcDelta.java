@@ -19,7 +19,7 @@ import java.util.zip.InflaterInputStream;
  * 增量更新：在手机上用「已经装着的 APK + 补丁」还原出新版 APK。
  *
  * App 里的 patch/app_update.js 用 plus.android.importClass 调用这些静态方法。读写几十 MB 的文件都在后台线程里做，
- * JS 隔一会儿问一次 selfSha() / status()。改了这个文件要运行 dev/make-delta-smali.sh 重新生成 patch/smali/ 里的 smali。
+ * JS 隔一会儿问一次 selfSha() / status()。改了这个文件要运行 dev/make-smali.sh 重新生成 patch/smali/ 里的 smali。
  *
  * 补丁格式 ZDLT1（服务器上 server/zdelta.py 生成）：
  *   "ZDLT1\n"                             6 字节
