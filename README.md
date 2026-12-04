@@ -1,4 +1,4 @@
-# zhgc-kebiao
+# zhgc-patch
 
 给「智慧重工程」App 打补丁：App 里不好用的页面，在上面盖一层自己做的界面。一个功能一个目录（`patch/features/`），以后接着加。
 
@@ -61,8 +61,8 @@ a61d3f81a428aec09cd9fe2ce7b1d11f4ea57b9c1545baa4db04e71933d141bd
 ## 打包和安装
 
 ```bash
-./build.sh                 # 输出 dist/zhgc-kebiao.apk
-adb install -r dist/zhgc-kebiao.apk
+./build.sh                 # 输出 dist/zhgc-patch.apk
+adb install -r dist/zhgc-patch.apk
 ```
 
 - 第一次运行会在根目录生成签名文件 `local-patch.keystore`。**以后一直用它**，换了签名手机上就没法覆盖安装；别删，也别提交。

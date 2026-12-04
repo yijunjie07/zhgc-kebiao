@@ -1,4 +1,4 @@
-.class public final Lcom/zhgc/kebiao/ZhgcInjector;
+.class public final Lcom/zhgc/patch/ZhgcInjector;
 .super Ljava/lang/Object;
 .source "ZhgcInjector.java"
 
@@ -33,14 +33,14 @@
 
     move-result-object p1
 
-    invoke-static {p1}, Lcom/zhgc/kebiao/ZhgcSwitch;->syncDevtools(Landroid/content/Context;)V
+    invoke-static {p1}, Lcom/zhgc/patch/ZhgcSwitch;->syncDevtools(Landroid/content/Context;)V
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
     .line 33
     :catchall_0
     :try_start_1
-    invoke-static {p0}, Lcom/zhgc/kebiao/ZhgcSwitch;->enabled(Landroid/webkit/WebView;)Z
+    invoke-static {p0}, Lcom/zhgc/patch/ZhgcSwitch;->enabled(Landroid/webkit/WebView;)Z
 
     move-result p1
 
@@ -50,7 +50,7 @@
 
     .line 36
     :cond_1
-    sget-object p1, Lcom/zhgc/kebiao/ZhgcInjector;->cachedJs:Ljava/lang/String;
+    sget-object p1, Lcom/zhgc/patch/ZhgcInjector;->cachedJs:Ljava/lang/String;
 
     if-nez p1, :cond_3
 
@@ -118,7 +118,7 @@
     invoke-virtual {p1}, Ljava/io/InputStream;->close()V
 
     .line 50
-    sput-object v1, Lcom/zhgc/kebiao/ZhgcInjector;->cachedJs:Ljava/lang/String;
+    sput-object v1, Lcom/zhgc/patch/ZhgcInjector;->cachedJs:Ljava/lang/String;
 
     move-object p1, v1
 

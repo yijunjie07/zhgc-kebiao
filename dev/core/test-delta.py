@@ -92,7 +92,7 @@ if shutil.which("javac") and shutil.which("java"):
             out = os.path.join(t, "out.apk")
             if os.path.exists(out):
                 os.remove(out)
-            r = subprocess.run(["java", "-cp", t, "com.zhgc.kebiao.ZhgcDelta", os.path.join(t, "old.apk"),
+            r = subprocess.run(["java", "-cp", t, "com.zhgc.patch.ZhgcDelta", os.path.join(t, "old.apk"),
                                 os.path.join(t, "p.zdelta"), out], capture_output=True, text=True)
             return r.returncode == 0 and open(out, "rb").read()
 

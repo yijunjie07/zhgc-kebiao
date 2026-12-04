@@ -20,7 +20,7 @@ info = {
     "prerelease": os.environ.get("PATCH_PRE") == "1",
     "build": int(os.environ["PATCH_BUILD"]),
     "version": os.environ["PATCH_VER"],
-    "apk": "zhgc-kebiao-%s.apk" % os.environ["PATCH_BUILD"],
+    "apk": "zhgc-patch-%s.apk" % os.environ["PATCH_BUILD"],
     "size": len(data),
     "sha256": hashlib.sha256(data).hexdigest(),
     "update_url": os.environ["UPDATE_URL"],

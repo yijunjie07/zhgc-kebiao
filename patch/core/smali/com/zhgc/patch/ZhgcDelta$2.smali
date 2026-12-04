@@ -1,4 +1,4 @@
-.class Lcom/zhgc/kebiao/ZhgcDelta$2;
+.class Lcom/zhgc/patch/ZhgcDelta$2;
 .super Ljava/lang/Object;
 .source "ZhgcDelta.java"
 
@@ -8,7 +8,7 @@
 
 # annotations
 .annotation system Ldalvik/annotation/EnclosingMethod;
-    value = Lcom/zhgc/kebiao/ZhgcDelta;->applyAsync(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z
+    value = Lcom/zhgc/patch/ZhgcDelta;->applyAsync(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z
 .end annotation
 
 .annotation system Ldalvik/annotation/InnerClass;
@@ -35,11 +35,11 @@
     .end annotation
 
     .line 74
-    iput-object p1, p0, Lcom/zhgc/kebiao/ZhgcDelta$2;->val$oldApk:Ljava/lang/String;
+    iput-object p1, p0, Lcom/zhgc/patch/ZhgcDelta$2;->val$oldApk:Ljava/lang/String;
 
-    iput-object p2, p0, Lcom/zhgc/kebiao/ZhgcDelta$2;->val$patch:Ljava/lang/String;
+    iput-object p2, p0, Lcom/zhgc/patch/ZhgcDelta$2;->val$patch:Ljava/lang/String;
 
-    iput-object p3, p0, Lcom/zhgc/kebiao/ZhgcDelta$2;->val$out:Ljava/lang/String;
+    iput-object p3, p0, Lcom/zhgc/patch/ZhgcDelta$2;->val$out:Ljava/lang/String;
 
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 
@@ -53,18 +53,18 @@
 
     .line 77
     :try_start_0
-    iget-object v0, p0, Lcom/zhgc/kebiao/ZhgcDelta$2;->val$oldApk:Ljava/lang/String;
+    iget-object v0, p0, Lcom/zhgc/patch/ZhgcDelta$2;->val$oldApk:Ljava/lang/String;
 
-    iget-object v1, p0, Lcom/zhgc/kebiao/ZhgcDelta$2;->val$patch:Ljava/lang/String;
+    iget-object v1, p0, Lcom/zhgc/patch/ZhgcDelta$2;->val$patch:Ljava/lang/String;
 
-    iget-object v2, p0, Lcom/zhgc/kebiao/ZhgcDelta$2;->val$out:Ljava/lang/String;
+    iget-object v2, p0, Lcom/zhgc/patch/ZhgcDelta$2;->val$out:Ljava/lang/String;
 
-    invoke-static {v0, v1, v2}, Lcom/zhgc/kebiao/ZhgcDelta;->apply(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    invoke-static {v0, v1, v2}, Lcom/zhgc/patch/ZhgcDelta;->apply(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 
     .line 78
     const-string v0, "ok"
 
-    invoke-static {v0}, Lcom/zhgc/kebiao/ZhgcDelta;->access$402(Ljava/lang/String;)Ljava/lang/String;
+    invoke-static {v0}, Lcom/zhgc/patch/ZhgcDelta;->access$402(Ljava/lang/String;)Ljava/lang/String;
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
@@ -76,7 +76,7 @@
     .line 80
     new-instance v1, Ljava/io/File;
 
-    iget-object v2, p0, Lcom/zhgc/kebiao/ZhgcDelta$2;->val$out:Ljava/lang/String;
+    iget-object v2, p0, Lcom/zhgc/patch/ZhgcDelta$2;->val$out:Ljava/lang/String;
 
     invoke-direct {v1, v2}, Ljava/io/File;-><init>(Ljava/lang/String;)V
 
@@ -95,7 +95,7 @@
 
     move-result-object v0
 
-    invoke-static {v0}, Lcom/zhgc/kebiao/ZhgcDelta;->access$402(Ljava/lang/String;)Ljava/lang/String;
+    invoke-static {v0}, Lcom/zhgc/patch/ZhgcDelta;->access$402(Ljava/lang/String;)Ljava/lang/String;
 
     return-void
 .end method

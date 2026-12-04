@@ -129,14 +129,14 @@ var __YHKJ_UPD__ = (function () {
     for (var i = 0; i < paths.length; i++) fetchJson(paths[i], done);
   }
 
-  // 下载过的安装包、补丁删掉（安装包一个 37MB）：要么已经装上了，要么没装（再点检查更新会重新下）
+  // 下载过的安装包、补丁删掉（安装包一个 37MB；zhgc-kebiao-* 是仓库改名前的名字）：要么已经装上了，要么没装（再点检查更新会重新下）
   function cleanup() {
     if (st.busy) return;
     try {
       plus.io.resolveLocalFileSystemURL(DIR, function (dir) {
         dir.createReader().readEntries(function (list) {
           for (var i = 0; i < list.length; i++) {
-            if (/^zhgc-kebiao-\d+(\(\d+\))?\.apk$|^[0-9a-f]{16}-\d+(\(\d+\))?\.zdelta$/.test(String(list[i].name))) list[i].remove();
+            if (/^zhgc-(patch|kebiao)-\d+(\(\d+\))?\.apk$|^[0-9a-f]{16}-\d+(\(\d+\))?\.zdelta$/.test(String(list[i].name))) list[i].remove();
           }
         });
       });
@@ -144,12 +144,12 @@ var __YHKJ_UPD__ = (function () {
   }
 
   // ---- 补丁开关 ----
-  // 存在安卓的 SharedPreferences（Java 类 com.zhgc.kebiao.ZhgcSwitch，patch/core/java/），默认打开。
+  // 存在安卓的 SharedPreferences（Java 类 com.zhgc.patch.ZhgcSwitch，patch/core/java/），默认打开。
   // 注入器 ZhgcInjector 和功能补丁（比如课表的 app_week.js）都看它：关了就不注入网页、不向校历要周次。下次打开网页生效。
   var Sw = null;
   function sw() {
     if (Sw === null) {
-      try { Sw = plus.android.importClass("com.zhgc.kebiao.ZhgcSwitch") || false; } catch (e) { Sw = false; }
+      try { Sw = plus.android.importClass("com.zhgc.patch.ZhgcSwitch") || false; } catch (e) { Sw = false; }
     }
     return Sw || null;
   }
@@ -238,12 +238,12 @@ var __YHKJ_UPD__ = (function () {
 
   // ---- 增量更新 ----
   // 服务器给每个新版准备了从最近几个旧版到它的补丁（latest.json 的 patches：旧版 APK 的 SHA-256 → 补丁文件）。
-  // 手机算出自己装的 APK 的 SHA-256，有对应的补丁就只下补丁，用 Java 类 com.zhgc.kebiao.ZhgcDelta（patch/core/java/）
+  // 手机算出自己装的 APK 的 SHA-256，有对应的补丁就只下补丁，用 Java 类 com.zhgc.patch.ZhgcDelta（patch/core/java/）
   // 在后台用「已装的 APK + 补丁」还原出新版，核对 SHA-256 后安装。哪一步不行都改为下载完整安装包。
   var Delta = null;
   function delta() {
     if (Delta === null) {
-      try { Delta = plus.android.importClass("com.zhgc.kebiao.ZhgcDelta") || false; } catch (e) { Delta = false; }
+      try { Delta = plus.android.importClass("com.zhgc.patch.ZhgcDelta") || false; } catch (e) { Delta = false; }
     }
     return Delta || null;
   }
@@ -348,7 +348,7 @@ var __YHKJ_UPD__ = (function () {
       if (!file) return downloadFull(d);
       show("还原中…");
       var D = delta();
-      var out = DIR + "zhgc-kebiao-" + d.build + ".apk";
+      var out = DIR + "zhgc-patch-" + d.build + ".apk";
       var started = false;
       try {
         started = !!D.applyAsync(selfApk(), plus.io.convertLocalFileSystemURL(file), plus.io.convertLocalFileSystemURL(out));

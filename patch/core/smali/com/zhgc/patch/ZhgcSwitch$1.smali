@@ -1,4 +1,4 @@
-.class Lcom/zhgc/kebiao/ZhgcSwitch$1;
+.class Lcom/zhgc/patch/ZhgcSwitch$1;
 .super Ljava/lang/Object;
 .source "ZhgcSwitch.java"
 
@@ -8,7 +8,7 @@
 
 # annotations
 .annotation system Ldalvik/annotation/EnclosingMethod;
-    value = Lcom/zhgc/kebiao/ZhgcSwitch;->apply(Z)V
+    value = Lcom/zhgc/patch/ZhgcSwitch;->apply(Z)V
 .end annotation
 
 .annotation system Ldalvik/annotation/InnerClass;
@@ -31,7 +31,7 @@
     .end annotation
 
     .line 91
-    iput-boolean p1, p0, Lcom/zhgc/kebiao/ZhgcSwitch$1;->val$on:Z
+    iput-boolean p1, p0, Lcom/zhgc/patch/ZhgcSwitch$1;->val$on:Z
 
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 
@@ -45,7 +45,7 @@
 
     .line 95
     :try_start_0
-    iget-boolean v0, p0, Lcom/zhgc/kebiao/ZhgcSwitch$1;->val$on:Z
+    iget-boolean v0, p0, Lcom/zhgc/patch/ZhgcSwitch$1;->val$on:Z
 
     invoke-static {v0}, Landroid/webkit/WebView;->setWebContentsDebuggingEnabled(Z)V
     :try_end_0

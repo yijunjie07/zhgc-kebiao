@@ -1,4 +1,4 @@
-# zhgc-kebiao 更新服务器：自己从 GitHub 拉代码、打包签名，给 App 的「检查更新」提供新版。见 server/README.md
+# zhgc-patch 更新服务器：自己从 GitHub 拉代码、打包签名，给 App 的「检查更新」提供新版。见 server/README.md
 FROM debian:bookworm-slim
 
 # 国内服务器：DEBIAN_MIRROR 换 Debian 软件源（比如 http://mirrors.tencent.com），

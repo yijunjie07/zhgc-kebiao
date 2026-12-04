@@ -1,4 +1,4 @@
-.class Lcom/zhgc/kebiao/ZhgcDelta$1;
+.class Lcom/zhgc/patch/ZhgcDelta$1;
 .super Ljava/lang/Object;
 .source "ZhgcDelta.java"
 
@@ -8,7 +8,7 @@
 
 # annotations
 .annotation system Ldalvik/annotation/EnclosingMethod;
-    value = Lcom/zhgc/kebiao/ZhgcDelta;->hashAsync(Ljava/lang/String;)V
+    value = Lcom/zhgc/patch/ZhgcDelta;->hashAsync(Ljava/lang/String;)V
 .end annotation
 
 .annotation system Ldalvik/annotation/InnerClass;
@@ -31,7 +31,7 @@
     .end annotation
 
     .line 55
-    iput-object p1, p0, Lcom/zhgc/kebiao/ZhgcDelta$1;->val$apkPath:Ljava/lang/String;
+    iput-object p1, p0, Lcom/zhgc/patch/ZhgcDelta$1;->val$apkPath:Ljava/lang/String;
 
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 
@@ -47,22 +47,22 @@
 
     .line 58
     :try_start_0
-    iget-object v1, p0, Lcom/zhgc/kebiao/ZhgcDelta$1;->val$apkPath:Ljava/lang/String;
+    iget-object v1, p0, Lcom/zhgc/patch/ZhgcDelta$1;->val$apkPath:Ljava/lang/String;
 
-    invoke-static {v1}, Lcom/zhgc/kebiao/ZhgcDelta;->access$100(Ljava/lang/String;)[B
-
-    move-result-object v1
-
-    invoke-static {v1}, Lcom/zhgc/kebiao/ZhgcDelta;->access$200([B)Ljava/lang/String;
+    invoke-static {v1}, Lcom/zhgc/patch/ZhgcDelta;->access$100(Ljava/lang/String;)[B
 
     move-result-object v1
 
-    invoke-static {v1}, Lcom/zhgc/kebiao/ZhgcDelta;->access$002(Ljava/lang/String;)Ljava/lang/String;
+    invoke-static {v1}, Lcom/zhgc/patch/ZhgcDelta;->access$200([B)Ljava/lang/String;
+
+    move-result-object v1
+
+    invoke-static {v1}, Lcom/zhgc/patch/ZhgcDelta;->access$002(Ljava/lang/String;)Ljava/lang/String;
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
     .line 62
-    invoke-static {v0}, Lcom/zhgc/kebiao/ZhgcDelta;->access$302(Z)Z
+    invoke-static {v0}, Lcom/zhgc/patch/ZhgcDelta;->access$302(Z)Z
 
     return-void
 
@@ -71,19 +71,19 @@
     :try_start_1
     const-string v1, ""
 
-    invoke-static {v1}, Lcom/zhgc/kebiao/ZhgcDelta;->access$002(Ljava/lang/String;)Ljava/lang/String;
+    invoke-static {v1}, Lcom/zhgc/patch/ZhgcDelta;->access$002(Ljava/lang/String;)Ljava/lang/String;
     :try_end_1
     .catchall {:try_start_1 .. :try_end_1} :catchall_1
 
     .line 62
-    invoke-static {v0}, Lcom/zhgc/kebiao/ZhgcDelta;->access$302(Z)Z
+    invoke-static {v0}, Lcom/zhgc/patch/ZhgcDelta;->access$302(Z)Z
 
     return-void
 
     :catchall_1
     move-exception v1
 
-    invoke-static {v0}, Lcom/zhgc/kebiao/ZhgcDelta;->access$302(Z)Z
+    invoke-static {v0}, Lcom/zhgc/patch/ZhgcDelta;->access$302(Z)Z
 
     .line 63
     throw v1

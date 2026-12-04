@@ -1,4 +1,4 @@
-.class public final Lcom/zhgc/kebiao/ZhgcDelta;
+.class public final Lcom/zhgc/patch/ZhgcDelta;
 .super Ljava/lang/Object;
 .source "ZhgcDelta.java"
 
@@ -31,7 +31,7 @@
     .locals 0
 
     .line 33
-    sput-object p0, Lcom/zhgc/kebiao/ZhgcDelta;->selfSha:Ljava/lang/String;
+    sput-object p0, Lcom/zhgc/patch/ZhgcDelta;->selfSha:Ljava/lang/String;
 
     return-object p0
 .end method
@@ -45,7 +45,7 @@
     .end annotation
 
     .line 33
-    invoke-static {p0}, Lcom/zhgc/kebiao/ZhgcDelta;->sha256(Ljava/lang/String;)[B
+    invoke-static {p0}, Lcom/zhgc/patch/ZhgcDelta;->sha256(Ljava/lang/String;)[B
 
     move-result-object p0
 
@@ -56,7 +56,7 @@
     .locals 0
 
     .line 33
-    invoke-static {p0}, Lcom/zhgc/kebiao/ZhgcDelta;->hex([B)Ljava/lang/String;
+    invoke-static {p0}, Lcom/zhgc/patch/ZhgcDelta;->hex([B)Ljava/lang/String;
 
     move-result-object p0
 
@@ -67,7 +67,7 @@
     .locals 0
 
     .line 33
-    sput-boolean p0, Lcom/zhgc/kebiao/ZhgcDelta;->hashing:Z
+    sput-boolean p0, Lcom/zhgc/patch/ZhgcDelta;->hashing:Z
 
     return p0
 .end method
@@ -76,7 +76,7 @@
     .locals 0
 
     .line 33
-    sput-object p0, Lcom/zhgc/kebiao/ZhgcDelta;->status:Ljava/lang/String;
+    sput-object p0, Lcom/zhgc/patch/ZhgcDelta;->status:Ljava/lang/String;
 
     return-object p0
 .end method
@@ -351,7 +351,7 @@
     const/4 v0, 0x0
 
     .line 137
-    invoke-static {v4, v3, v1}, Lcom/zhgc/kebiao/ZhgcDelta;->readFully(Ljava/io/InputStream;[BI)V
+    invoke-static {v4, v3, v1}, Lcom/zhgc/patch/ZhgcDelta;->readFully(Ljava/io/InputStream;[BI)V
 
     .line 139
     :goto_5
@@ -521,7 +521,7 @@
 .method public static declared-synchronized applyAsync(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z
     .locals 3
 
-    const-class v0, Lcom/zhgc/kebiao/ZhgcDelta;
+    const-class v0, Lcom/zhgc/patch/ZhgcDelta;
 
     monitor-enter v0
 
@@ -529,7 +529,7 @@
     :try_start_0
     const-string v1, "running"
 
-    sget-object v2, Lcom/zhgc/kebiao/ZhgcDelta;->status:Ljava/lang/String;
+    sget-object v2, Lcom/zhgc/patch/ZhgcDelta;->status:Ljava/lang/String;
 
     invoke-virtual {v1, v2}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
 
@@ -551,14 +551,14 @@
     :try_start_1
     const-string v1, "running"
 
-    sput-object v1, Lcom/zhgc/kebiao/ZhgcDelta;->status:Ljava/lang/String;
+    sput-object v1, Lcom/zhgc/patch/ZhgcDelta;->status:Ljava/lang/String;
 
     .line 74
     new-instance v1, Ljava/lang/Thread;
 
-    new-instance v2, Lcom/zhgc/kebiao/ZhgcDelta$2;
+    new-instance v2, Lcom/zhgc/patch/ZhgcDelta$2;
 
-    invoke-direct {v2, p0, p1, p2}, Lcom/zhgc/kebiao/ZhgcDelta$2;-><init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    invoke-direct {v2, p0, p1, p2}, Lcom/zhgc/patch/ZhgcDelta$2;-><init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 
     const-string p0, "zhgc-delta"
 
@@ -590,13 +590,13 @@
 .method public static declared-synchronized hashAsync(Ljava/lang/String;)V
     .locals 3
 
-    const-class v0, Lcom/zhgc/kebiao/ZhgcDelta;
+    const-class v0, Lcom/zhgc/patch/ZhgcDelta;
 
     monitor-enter v0
 
     .line 51
     :try_start_0
-    sget-object v1, Lcom/zhgc/kebiao/ZhgcDelta;->selfSha:Ljava/lang/String;
+    sget-object v1, Lcom/zhgc/patch/ZhgcDelta;->selfSha:Ljava/lang/String;
 
     invoke-virtual {v1}, Ljava/lang/String;->length()I
 
@@ -604,7 +604,7 @@
 
     if-gtz v1, :cond_1
 
-    sget-boolean v1, Lcom/zhgc/kebiao/ZhgcDelta;->hashing:Z
+    sget-boolean v1, Lcom/zhgc/patch/ZhgcDelta;->hashing:Z
 
     if-eqz v1, :cond_0
 
@@ -614,14 +614,14 @@
     const/4 v1, 0x1
 
     .line 54
-    sput-boolean v1, Lcom/zhgc/kebiao/ZhgcDelta;->hashing:Z
+    sput-boolean v1, Lcom/zhgc/patch/ZhgcDelta;->hashing:Z
 
     .line 55
     new-instance v1, Ljava/lang/Thread;
 
-    new-instance v2, Lcom/zhgc/kebiao/ZhgcDelta$1;
+    new-instance v2, Lcom/zhgc/patch/ZhgcDelta$1;
 
-    invoke-direct {v2, p0}, Lcom/zhgc/kebiao/ZhgcDelta$1;-><init>(Ljava/lang/String;)V
+    invoke-direct {v2, p0}, Lcom/zhgc/patch/ZhgcDelta$1;-><init>(Ljava/lang/String;)V
 
     const-string p0, "zhgc-hash"
 
@@ -734,7 +734,7 @@
 
     aget-object v3, p0, v2
 
-    invoke-static {v0, v1, v3}, Lcom/zhgc/kebiao/ZhgcDelta;->apply(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    invoke-static {v0, v1, v3}, Lcom/zhgc/patch/ZhgcDelta;->apply(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 
     .line 199
     sget-object v0, Ljava/lang/System;->out:Ljava/io/PrintStream;
@@ -747,11 +747,11 @@
 
     aget-object p0, p0, v2
 
-    invoke-static {p0}, Lcom/zhgc/kebiao/ZhgcDelta;->sha256(Ljava/lang/String;)[B
+    invoke-static {p0}, Lcom/zhgc/patch/ZhgcDelta;->sha256(Ljava/lang/String;)[B
 
     move-result-object p0
 
-    invoke-static {p0}, Lcom/zhgc/kebiao/ZhgcDelta;->hex([B)Ljava/lang/String;
+    invoke-static {p0}, Lcom/zhgc/patch/ZhgcDelta;->hex([B)Ljava/lang/String;
 
     move-result-object p0
 
@@ -810,7 +810,7 @@
     .locals 1
 
     .line 46
-    sget-object v0, Lcom/zhgc/kebiao/ZhgcDelta;->selfSha:Ljava/lang/String;
+    sget-object v0, Lcom/zhgc/patch/ZhgcDelta;->selfSha:Ljava/lang/String;
 
     return-object v0
 .end method
@@ -883,7 +883,7 @@
     .locals 1
 
     .line 42
-    sget-object v0, Lcom/zhgc/kebiao/ZhgcDelta;->status:Ljava/lang/String;
+    sget-object v0, Lcom/zhgc/patch/ZhgcDelta;->status:Ljava/lang/String;
 
     return-object v0
 .end method

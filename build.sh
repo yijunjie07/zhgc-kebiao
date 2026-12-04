@@ -2,7 +2,7 @@
 # 用原版安装包打出带课表补丁的 APK。
 #
 # 用法：./build.sh [原版 APK，默认 ./base.apk]
-# 输出：dist/zhgc-kebiao.apk
+# 输出：dist/zhgc-patch.apk
 #
 # 可以用环境变量改：
 #   KEYSTORE / KS_ALIAS / KS_PASS  签名文件（默认 ./local-patch.keystore，没有就生成一个）
@@ -33,7 +33,7 @@ BASE_APK="${1:-base.apk}"
 KEYSTORE="${KEYSTORE:-local-patch.keystore}"
 KS_ALIAS="${KS_ALIAS:-schedulepatch}"
 KS_PASS="${KS_PASS:-123456}"
-OUT="dist/zhgc-kebiao.apk"
+OUT="dist/zhgc-patch.apk"
 
 if [ -z "${BUILD_TOOLS:-}" ]; then
   SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
@@ -50,7 +50,7 @@ if [ ! -f "$KEYSTORE" ]; then
   echo "没有签名文件，生成一个：$KEYSTORE"
   echo "（以后都要用它签名，不然手机上没法覆盖安装。别删，也别提交到仓库）"
   keytool -genkeypair -keystore "$KEYSTORE" -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
-    -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=zhgc-kebiao, OU=Local, O=Local, C=CN" >/dev/null
+    -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=zhgc-patch, OU=Local, O=Local, C=CN" >/dev/null
 fi
 
 # 原版 APK 只在换了以后才重新解包（比较慢），平时复用 build/decoded

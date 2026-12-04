@@ -1,4 +1,4 @@
-.class public final Lcom/zhgc/kebiao/ZhgcSwitch;
+.class public final Lcom/zhgc/patch/ZhgcSwitch;
 .super Ljava/lang/Object;
 .source "ZhgcSwitch.java"
 
@@ -27,7 +27,7 @@
     .locals 2
 
     .line 86
-    sput-boolean p0, Lcom/zhgc/kebiao/ZhgcSwitch;->devtoolsApplied:Z
+    sput-boolean p0, Lcom/zhgc/patch/ZhgcSwitch;->devtoolsApplied:Z
 
     .line 88
     :try_start_0
@@ -56,9 +56,9 @@
 
     invoke-direct {v0, v1}, Landroid/os/Handler;-><init>(Landroid/os/Looper;)V
 
-    new-instance v1, Lcom/zhgc/kebiao/ZhgcSwitch$1;
+    new-instance v1, Lcom/zhgc/patch/ZhgcSwitch$1;
 
-    invoke-direct {v1, p0}, Lcom/zhgc/kebiao/ZhgcSwitch$1;-><init>(Z)V
+    invoke-direct {v1, p0}, Lcom/zhgc/patch/ZhgcSwitch$1;-><init>(Z)V
 
     invoke-virtual {v0, v1}, Landroid/os/Handler;->post(Ljava/lang/Runnable;)Z
     :try_end_0
@@ -153,7 +153,7 @@
 
     move-result-object p0
 
-    invoke-static {p0}, Lcom/zhgc/kebiao/ZhgcSwitch;->enabled(Landroid/content/Context;)Z
+    invoke-static {p0}, Lcom/zhgc/patch/ZhgcSwitch;->enabled(Landroid/content/Context;)Z
 
     move-result p0
     :try_end_0
@@ -239,7 +239,7 @@
     if-eqz p0, :cond_0
 
     .line 69
-    invoke-static {p1}, Lcom/zhgc/kebiao/ZhgcSwitch;->apply(Z)V
+    invoke-static {p1}, Lcom/zhgc/patch/ZhgcSwitch;->apply(Z)V
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
@@ -254,17 +254,17 @@
     .locals 1
 
     .line 79
-    invoke-static {p0}, Lcom/zhgc/kebiao/ZhgcSwitch;->devtools(Landroid/content/Context;)Z
+    invoke-static {p0}, Lcom/zhgc/patch/ZhgcSwitch;->devtools(Landroid/content/Context;)Z
 
     move-result p0
 
     .line 80
-    sget-boolean v0, Lcom/zhgc/kebiao/ZhgcSwitch;->devtoolsApplied:Z
+    sget-boolean v0, Lcom/zhgc/patch/ZhgcSwitch;->devtoolsApplied:Z
 
     if-eq p0, v0, :cond_0
 
     .line 81
-    invoke-static {p0}, Lcom/zhgc/kebiao/ZhgcSwitch;->apply(Z)V
+    invoke-static {p0}, Lcom/zhgc/patch/ZhgcSwitch;->apply(Z)V
 
     :cond_0
     return-void

@@ -1,4 +1,4 @@
-.class Lcom/zhgc/kebiao/ZhgcBridge$3;
+.class Lcom/zhgc/patch/ZhgcBridge$3;
 .super Ljava/lang/Object;
 .source "ZhgcBridge.java"
 
@@ -8,7 +8,7 @@
 
 # annotations
 .annotation system Ldalvik/annotation/EnclosingMethod;
-    value = Lcom/zhgc/kebiao/ZhgcBridge;->lockScroll(Z)V
+    value = Lcom/zhgc/patch/ZhgcBridge;->lockScroll(Z)V
 .end annotation
 
 .annotation system Ldalvik/annotation/InnerClass;
@@ -18,13 +18,13 @@
 
 
 # instance fields
-.field final synthetic this$0:Lcom/zhgc/kebiao/ZhgcBridge;
+.field final synthetic this$0:Lcom/zhgc/patch/ZhgcBridge;
 
 .field final synthetic val$on:Z
 
 
 # direct methods
-.method constructor <init>(Lcom/zhgc/kebiao/ZhgcBridge;Z)V
+.method constructor <init>(Lcom/zhgc/patch/ZhgcBridge;Z)V
     .locals 0
     .annotation system Ldalvik/annotation/MethodParameters;
         accessFlags = {
@@ -44,9 +44,9 @@
     .end annotation
 
     .line 87
-    iput-boolean p2, p0, Lcom/zhgc/kebiao/ZhgcBridge$3;->val$on:Z
+    iput-boolean p2, p0, Lcom/zhgc/patch/ZhgcBridge$3;->val$on:Z
 
-    iput-object p1, p0, Lcom/zhgc/kebiao/ZhgcBridge$3;->this$0:Lcom/zhgc/kebiao/ZhgcBridge;
+    iput-object p1, p0, Lcom/zhgc/patch/ZhgcBridge$3;->this$0:Lcom/zhgc/patch/ZhgcBridge;
 
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 
@@ -59,21 +59,21 @@
     .locals 2
 
     .line 90
-    iget-boolean v0, p0, Lcom/zhgc/kebiao/ZhgcBridge$3;->val$on:Z
+    iget-boolean v0, p0, Lcom/zhgc/patch/ZhgcBridge$3;->val$on:Z
 
     .line 93
-    iget-object v1, p0, Lcom/zhgc/kebiao/ZhgcBridge$3;->this$0:Lcom/zhgc/kebiao/ZhgcBridge;
+    iget-object v1, p0, Lcom/zhgc/patch/ZhgcBridge$3;->this$0:Lcom/zhgc/patch/ZhgcBridge;
 
     if-eqz v0, :cond_0
 
     .line 91
-    invoke-static {v1}, Lcom/zhgc/kebiao/ZhgcBridge;->access$100(Lcom/zhgc/kebiao/ZhgcBridge;)V
+    invoke-static {v1}, Lcom/zhgc/patch/ZhgcBridge;->access$100(Lcom/zhgc/patch/ZhgcBridge;)V
 
     return-void
 
     .line 93
     :cond_0
-    invoke-virtual {v1}, Lcom/zhgc/kebiao/ZhgcBridge;->stopIme()V
+    invoke-virtual {v1}, Lcom/zhgc/patch/ZhgcBridge;->stopIme()V
 
     return-void
 .end method

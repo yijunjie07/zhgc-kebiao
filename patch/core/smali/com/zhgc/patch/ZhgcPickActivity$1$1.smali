@@ -1,4 +1,4 @@
-.class Lcom/zhgc/kebiao/ZhgcPickActivity$1$1;
+.class Lcom/zhgc/patch/ZhgcPickActivity$1$1;
 .super Ljava/lang/Object;
 .source "ZhgcPickActivity.java"
 
@@ -8,7 +8,7 @@
 
 # annotations
 .annotation system Ldalvik/annotation/EnclosingMethod;
-    value = Lcom/zhgc/kebiao/ZhgcPickActivity$1;->run()V
+    value = Lcom/zhgc/patch/ZhgcPickActivity$1;->run()V
 .end annotation
 
 .annotation system Ldalvik/annotation/InnerClass;
@@ -18,13 +18,13 @@
 
 
 # instance fields
-.field final synthetic this$1:Lcom/zhgc/kebiao/ZhgcPickActivity$1;
+.field final synthetic this$1:Lcom/zhgc/patch/ZhgcPickActivity$1;
 
 .field final synthetic val$files:[Landroid/net/Uri;
 
 
 # direct methods
-.method constructor <init>(Lcom/zhgc/kebiao/ZhgcPickActivity$1;[Landroid/net/Uri;)V
+.method constructor <init>(Lcom/zhgc/patch/ZhgcPickActivity$1;[Landroid/net/Uri;)V
     .locals 0
     .annotation system Ldalvik/annotation/MethodParameters;
         accessFlags = {
@@ -44,9 +44,9 @@
     .end annotation
 
     .line 108
-    iput-object p2, p0, Lcom/zhgc/kebiao/ZhgcPickActivity$1$1;->val$files:[Landroid/net/Uri;
+    iput-object p2, p0, Lcom/zhgc/patch/ZhgcPickActivity$1$1;->val$files:[Landroid/net/Uri;
 
-    iput-object p1, p0, Lcom/zhgc/kebiao/ZhgcPickActivity$1$1;->this$1:Lcom/zhgc/kebiao/ZhgcPickActivity$1;
+    iput-object p1, p0, Lcom/zhgc/patch/ZhgcPickActivity$1$1;->this$1:Lcom/zhgc/patch/ZhgcPickActivity$1;
 
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 
@@ -59,16 +59,16 @@
     .locals 1
 
     .line 111
-    iget-object v0, p0, Lcom/zhgc/kebiao/ZhgcPickActivity$1$1;->val$files:[Landroid/net/Uri;
+    iget-object v0, p0, Lcom/zhgc/patch/ZhgcPickActivity$1$1;->val$files:[Landroid/net/Uri;
 
-    invoke-static {v0}, Lcom/zhgc/kebiao/ZhgcPicker;->deliver([Landroid/net/Uri;)V
+    invoke-static {v0}, Lcom/zhgc/patch/ZhgcPicker;->deliver([Landroid/net/Uri;)V
 
     .line 112
-    iget-object v0, p0, Lcom/zhgc/kebiao/ZhgcPickActivity$1$1;->this$1:Lcom/zhgc/kebiao/ZhgcPickActivity$1;
+    iget-object v0, p0, Lcom/zhgc/patch/ZhgcPickActivity$1$1;->this$1:Lcom/zhgc/patch/ZhgcPickActivity$1;
 
-    iget-object v0, v0, Lcom/zhgc/kebiao/ZhgcPickActivity$1;->this$0:Lcom/zhgc/kebiao/ZhgcPickActivity;
+    iget-object v0, v0, Lcom/zhgc/patch/ZhgcPickActivity$1;->this$0:Lcom/zhgc/patch/ZhgcPickActivity;
 
-    invoke-virtual {v0}, Lcom/zhgc/kebiao/ZhgcPickActivity;->finish()V
+    invoke-virtual {v0}, Lcom/zhgc/patch/ZhgcPickActivity;->finish()V
 
     return-void
 .end method
