@@ -108,6 +108,10 @@ def load_state():
     except (OSError, ValueError):
         pass
     state.update(building="", phase="")
+    for c in state["channels"].values():
+        # 记了看过这个提交、却没打完也没说不用打（以前的版本在打包前就记了，打包时重启了）：重新处理
+        if c.get("head") and c.get("head") != c.get("commit") and not c.get("error") and not c.get("note"):
+            c["head"] = ""
 
 
 def www_dir(ch):
@@ -270,8 +274,9 @@ def short_error(out):
     return "\n".join(keep[-3:]) or "（没有输出）"
 
 
-def build(ch, branch, sha, fp):
-    """打包已经 checkout 好的 sha。"""
+def build(ch, branch, sha, fp, done):
+    """打包已经 checkout 好的 sha。打完（成功或失败）才把 done（head、base、env）记下来：
+    打包时服务器重启了，下次还会再打。"""
     c = chan(ch)
     set_phase("building", CHANNEL_NAME[ch])
     save_state()
@@ -303,12 +308,12 @@ def build(ch, branch, sha, fp):
                 state["base_version"] = m.group(1) if m else ""
         except OSError:
             pass
-        c.update(commit=sha, fp=fp, error="", note="", log=os.path.basename(logfile), built_at=now())
+        c.update(done, commit=sha, fp=fp, error="", note="", log=os.path.basename(logfile), built_at=now())
         log(f"✓ 发布 {CHANNEL_NAME[ch]} {info['version']}（{info['build']}）")
         results.append(f"打包了{CHANNEL_NAME[ch]}")
     except Exception as e:
         # 记下失败时的指纹：打包用的东西没变就不反复打包；有会影响 App 的新提交，或者点「马上检查」会再试
-        c.update(commit=sha, fp=fp, error=str(e)[-1500:], note="", log=os.path.basename(logfile), built_at=now())
+        c.update(done, commit=sha, fp=fp, error=str(e)[-1500:], note="", log=os.path.basename(logfile), built_at=now())
         log(f"✗ {CHANNEL_NAME[ch]}：{e}")
         results.append(f"{CHANNEL_NAME[ch]}打包失败")
     finally:
@@ -435,22 +440,25 @@ def check_once():
             continue
         sha = checkout(branch)
         fp = input_fp(base_sha, env)
-        c.update(head=sha, base=base_sha, env=env)
+        done = {"head": sha, "base": base_sha, "env": env}  # 处理完（打完包、或者确定不用打）才记下来
         if ch == "test":
             st = chan("stable")
             if fp == st.get("fp") and not st.get("error") and published("stable"):
                 # test 只比 main 多改了文档之类：打出来跟正式版一样，不单独出测试版
                 unpublish(ch, "跟正式版一样")
-                c.update(fp=fp, error="", note=f"{sha[:7]} 打包用的东西跟正式版一样，不单独出测试版")
+                c.update(done, fp=fp, error="", note=f"{sha[:7]} 打包用的东西跟正式版一样，不单独出测试版")
                 log(f"{CHANNEL_NAME[ch]}：{c['note']}")
                 results.append("测试版跟正式版一样，不单独出")
                 continue
         if fp == c.get("fp") and (published(ch) or c.get("error")):
-            c["note"] = f"最新提交 {sha[:7]} 只改了不影响 App 的文件，没重新打包"
+            if sha == c.get("commit"):
+                c.update(done)  # 就是上次打的那个提交（点了「马上检查」重新看了一遍）
+                continue
+            c.update(done, note=f"最新提交 {sha[:7]} 只改了不影响 App 的文件，没重新打包")
             log(f"{CHANNEL_NAME[ch]}：{c['note']}")
             results.append(f"{CHANNEL_NAME[ch]}的新提交只改了文档之类，没重新打包")
             continue
-        build(ch, branch, sha, fp)
+        build(ch, branch, sha, fp, done)
 
 
 def check_round():
@@ -484,11 +492,16 @@ def loop():
         delay = check_round()
         wake.wait(delay)
         if wake.is_set():
-            # 点了「马上检查」：打包失败过的，打包用的东西没变也重试一次
-            for c in state["channels"].values():
-                if c.get("error"):
-                    c.update(head="", fp="")
+            force_recheck()
         wake.clear()
+
+
+def force_recheck():
+    """点了「马上检查」：每个版本都重新看一遍（打包用的东西没变就还是不打）；打包失败过的重试一次。"""
+    for c in state["channels"].values():
+        c["head"] = ""
+        if c.get("error"):
+            c["fp"] = ""
 
 
 # ---------------- HTTP ----------------

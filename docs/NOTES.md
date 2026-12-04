@@ -68,6 +68,7 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 - 连 GitHub（`git ls-remote`、`git fetch`）走 `git_net`：网络问题（超时、连不上、解析不了域名……见 `NET_WORDS`）每轮最多试 `GIT_TRIES`（3）次，还不行抛 `NetError`，状态里记 `net`（连续几次），首页显示成橙色「连不上 GitHub」，隔 1、2……分钟（最多 `POLL`）再试；别的错误（地址写错、仓库不存在）直接算出错（红色）。测试：`dev/core/test-server.py`。
 - 只在 `PUBLIC_URL` 的路径下面提供文件，路径就是访问口令。首页（`server/page.html`）每几秒读一次 `status.json`，显示正在做什么、上次检查的结果、两个版本、打包失败的原因（完整日志在 `logs/…`）；「马上检查」是 `POST check`。
 - **什么时候重新打包**：拉到新提交后算「打包输入指纹」：git 里会进 App 的文件（除了 `docs/`、`dev/`、`server/`、`.github/`、`*.md`、`LICENSE`、`.gitignore`、`local.conf.example`，别的都算，包括以后新加的）+ 原版 APK + 打包设置（`PUBLIC_URL`、签名文件、别名、apktool 版本）。跟上次打包的一样就不打，只在页面上写一句；测试版的指纹跟正式版一样也不单独出。同一个指纹打包失败过不会反复重试，点「马上检查」会再试一次。
+- **打完才记**：每个版本的 `head`（看过的提交）只在打完包（成功或失败）、或者确定不用打的时候才记下来；打包时服务器重启了，下次会重新打。重启时（`load_state`）发现「记了看过、却没打完也没说明」的（以前的版本留下的），清掉重新处理。「马上检查」（`force_recheck`）把每个版本都重看一遍，打包用的东西没变就还是不打。
 
 - `local.conf` 里有 `UPDATE_URL` 时，`apply.py` 把 `patch/core/about.js` 插到 `app-service.js` 最前面（`/*YHKJ-UPD-START*/…END*/`），定义全局的 `__YHKJ_UPD__`，再改「我的 → 关于」页（`packagesMy/my/aboutApp`，组件里的响应式对象叫 `o`）两处：
   - `showModal:()=>{n.value.open("about")}`（点「检查更新」）→ 调 `__YHKJ_UPD__.click(o)`

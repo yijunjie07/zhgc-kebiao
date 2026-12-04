@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""测更新服务器 server/server.py 连 GitHub 的部分：连不上时重试、显示成「连不上 GitHub」（橙色）、
-过 1 分钟、2 分钟……再试；地址写错这种才算出错（红色）；连上以后清掉。git 命令都是假的，不联网。
+"""测更新服务器 server/server.py：
+- 连 GitHub：连不上时重试、显示成「连不上 GitHub」（橙色）、过 1 分钟、2 分钟……再试；地址写错这种才算出错（红色）；连上以后清掉
+- 打包被打断（打包时服务器重启了）：下次还会再打；重启时清掉以前版本留下的「记了看过、其实没打完」；「马上检查」把每个版本重看一遍
+git 命令、打包都是假的，不联网。
 
 用法：python3 dev/core/test-server.py
 """
@@ -35,9 +37,21 @@ def check(name, ok, info=""):
 
 ls_calls = []
 ls_plan = []  # 每次 ls-remote 依次：("timeout",) / ("err", 输出) / ("ok", 输出)
+HEADS = {}    # 分支 → 提交（checkout 以后 rev-parse 返回它）
+FILES = {}    # 分支 → git ls-files -s 的输出（决定打包输入指纹）
+fetched = {"branch": ""}
 
 
 def fake_run(cmd, cwd=None, env=None, timeout=600):
+    if cmd[:2] == ["git", "-C"]:
+        sub = cmd[3]
+        if sub == "fetch":
+            fetched["branch"] = cmd[-1].rsplit("/", 1)[-1]
+        elif sub == "rev-parse":
+            return HEADS[fetched["branch"]] + "\n"
+        elif sub == "ls-files":
+            return FILES[fetched["branch"]]
+        return ""
     if cmd[:2] == ["git", "ls-remote"]:
         ls_calls.append((cmd, env, timeout))
         kind, *rest = ls_plan.pop(0) if ls_plan else ("ok", "")
@@ -89,6 +103,72 @@ t0 = time.time()
 d = sv.check_round()
 check("第一次超时、第二次连上：这一轮成功，不算连不上", sv.state["net"] == {} and sv.state["error"] == "" and d == 180, (sv.state["net"], sv.state["error"], d))
 check("连上了：记下上次连上的时间，上次检查写「没有新提交」", sv.state["last_ok_ts"] >= t0 and sv.state["last_result"] == "没有新提交", sv.state["last_result"])
+
+# 5. 打包被打断（服务器在打包时重启）
+import json  # noqa: E402
+
+builds = []
+interrupt = {"on": True}
+
+
+def fake_build(ch, branch, sha, fp, done):
+    builds.append(sha)
+    if interrupt["on"]:
+        return  # 进程被杀掉了：什么都没来得及记
+    sv.chan(ch).update(done, commit=sha, fp=fp, error="", note="")
+
+
+sv.build = fake_build
+sv.state["channels"] = {}
+os.makedirs(sv.WWW, exist_ok=True)
+with open(os.path.join(sv.WWW, "latest.json"), "w") as f:
+    f.write('{"build": 1, "apk": "zhgc-kebiao-1.apk"}')  # 正式版已经发布过一个
+s1 = "b" * 40
+HEADS["main"] = s1
+FILES["main"] = "100644 1111 0\tpatch/features/schedule/page.js\n"
+heads_out = lambda: f"{HEADS['main']}\trefs/heads/main\n"  # noqa: E731
+ls_plan[:] = [("ok", heads_out())]
+sv.check_round()
+check("打包被打断：没记下看过这个提交", len(builds) == 1 and sv.chan("stable").get("head", "") != s1, sv.chan("stable"))
+interrupt["on"] = False
+ls_plan[:] = [("ok", heads_out())]
+sv.check_round()
+check("打包被打断：下一轮重新打", builds == [s1, s1] and sv.chan("stable")["head"] == s1 and sv.chan("stable")["commit"] == s1, builds)
+ls_plan[:] = [("ok", heads_out())]
+sv.check_round()
+check("打完了：下一轮不再打", len(builds) == 2, builds)
+
+# 6. 「马上检查」：每个版本重看一遍，打包用的东西没变就不打，也不写「只改了不影响 App 的文件」
+sv.force_recheck()
+ls_plan[:] = [("ok", heads_out())]
+sv.check_round()
+check("马上检查：重看一遍，没变就不打，不写多余的说明", len(builds) == 2 and sv.chan("stable")["head"] == s1 and not sv.chan("stable").get("note"), sv.chan("stable"))
+
+# 7. 只改了文档的新提交：不打，写说明
+s2 = "c" * 40
+HEADS["main"] = s2
+ls_plan[:] = [("ok", heads_out())]
+sv.check_round()
+check("只改了文档的新提交：不打包，写说明", len(builds) == 2 and "只改了不影响 App 的文件" in sv.chan("stable").get("note", ""), sv.chan("stable"))
+FILES["main"] = "100644 2222 0\tpatch/features/schedule/page.js\n"
+s3 = "d" * 40
+HEADS["main"] = s3
+ls_plan[:] = [("ok", heads_out())]
+sv.check_round()
+check("改了 App 的新提交：打包", builds[-1] == s3 and len(builds) == 3, builds)
+
+# 8. 重启时：以前版本留下的「记了看过、其实没打完」清掉；确定不用打（有说明）、失败过的不动
+with open(sv.STATE_FILE, "w", encoding="utf-8") as f:
+    json.dump({"channels": {
+        "test": {"head": "x" * 40, "commit": "y" * 40, "error": "", "note": ""},
+        "stable": {"head": "a" * 40, "commit": "z" * 40, "error": "", "note": "最新提交 aaaaaaa 只改了不影响 App 的文件"},
+        "other": {"head": "e" * 40, "commit": "f" * 40, "error": "build.sh 失败", "note": ""},
+    }}, f)
+sv.state["channels"] = {}
+sv.load_state()
+ch = sv.state["channels"]
+check("重启：没打完的清掉（会重新打），有说明的、失败过的不动",
+      ch["test"]["head"] == "" and ch["stable"]["head"] == "a" * 40 and ch["other"]["head"] == "e" * 40, ch)
 
 print(f"\n{failed} 项失败" if failed else "\n全部通过")
 sys.exit(1 if failed else 0)
