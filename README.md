@@ -86,10 +86,11 @@ patch/
   SchedulePatch.smali    注入器：读 assets 里的脚本，evaluateJavascript 进网页
   webpage_week.js        插进 App webPage.js：打开课表时向学校校历要本周
   app_update.js          插进 App app-service.js：「我的 → 关于」里的一键更新（可选）
+  delta/ZhgcDelta.java   增量更新：手机上用已装的 APK + 补丁还原新版（smali/ 是它生成的）
   apply.py               把上面这些打进 apktool 解包目录
   release_info.py        生成一键更新用的 dist/latest.json
 build.sh                 原版 APK → 解包 → 打补丁 → 打包 → 对齐 → 签名
-server/                  一键更新的服务器（Docker）：自己拉代码打包，给 App 提供新版
+server/                  一键更新的服务器（Docker）：自己拉代码打包，给 App 提供新版和增量补丁
 VERSION                  补丁的版本号（改了 App 就加一）
 local.conf.example       在 Mac 上打包时也要一键更新的话，写更新地址（复制成 local.conf）
 dev/                     本地模拟页、预览、截图脚本、测试

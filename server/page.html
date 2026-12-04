@@ -91,7 +91,9 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
   }
   function size(n) {
     if (!n) return "";
-    return n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : Math.round(n / 1048576) + " MB";
+    if (n >= 1073741824) return (n / 1073741824).toFixed(1) + " GB";
+    if (n >= 1048576) return Math.round(n / 1048576) + " MB";
+    return Math.max(1, Math.round(n / 1024)) + " KB";
   }
   function row(k, v, cls) {
     return '<div class="row"><span class="k">' + k + '</span><span class="v' + (cls ? " " + cls : "") + '">' + v + "</span></div>";
@@ -133,6 +135,8 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
         html += row("版本", esc(p.version));
         html += row("打包时间", esc(String(p.time || "").slice(5, 16)));
         if (p.message) html += row("内容", esc(p.message));
+        var ps = p.patch_sizes || [];
+        html += row("增量更新", ps.length ? "从 " + ps.length + " 个旧版本更新只要下 " + size(ps[0]) + (ps[ps.length - 1] > ps[0] * 1.5 ? "～" + size(ps[ps.length - 1]) : "") : '<span class="k">没有旧版本可以增量</span>');
         html += row("提交", esc(p.commit), "mono");
         html += '<div class="acts"><a class="btn" href="' + esc(p.apk) + '">下载安装包 · ' + size(p.size) + "</a>" +
           (c.log && !c.error ? '<a href="logs/' + esc(c.log) + '">打包日志</a>' : "") + "</div>";

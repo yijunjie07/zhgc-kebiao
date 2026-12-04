@@ -11,17 +11,25 @@ const BUILD = 20261204103000; // 手机上装的这个包的打包编号
 const SRC = fs.readFileSync(path.join(ROOT, "patch/app_update.js"), "utf8");
 
 // mine: 手机上装的包 {semver, pre}；server: latest.json / test/latest.json 的返回（函数可以按地址分开）
-// dl: 下载结果 {status, size, hold: 不回调（还在下载）}；install: "ok" | "fail"
-function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files = [] }) {
+// dl: 下载结果 {status, size, hold: 不回调（还在下载）}，写成函数可以按地址分开；install: "ok" | "fail"
+// delta: 增量更新用的 Java 类 {sha: 已装 APK 的指纹, statuses: 还原时 status() 依次返回的值, missing: 拿不到这个类}
+function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files = [], delta = null }) {
   const semver = mine.semver || "1.0.0";
-  const pre = mine.pre ? "1" : "0";
-  // 跟 patch/apply.py 一样替换占位符
-  const src = SRC.replace("@@UPDATE_URL@@", BASE).replace("@@PATCH_BUILD@@", String(BUILD))
-    .replace("@@PATCH_SEMVER@@", semver).replace("@@PATCH_PRE@@", pre)
-    .replace("@@PATCH_VER@@", "v" + semver + (mine.pre ? " 测试版" : ""));
-  const log = { requests: [], downloads: [], installs: [], removed: [], shown: [] };
+  // 跟 patch/apply.py 写的 www/zhgc-patch.json 一样（mine.noInfo：读不到这个文件）
+  const infoJson = JSON.stringify({ url: BASE, build: BUILD, semver, pre: !!mine.pre, ver: "v" + semver + (mine.pre ? " 测试版" : "") });
+  const src = SRC;
+  const log = { requests: [], downloads: [], installs: [], removed: [], shown: [], hashed: [], applied: [] };
+  const statuses = delta && delta.statuses ? delta.statuses.slice() : ["ok"];
+  let hashedSha = "";
+  const Delta = {
+    hashAsync(p) { log.hashed.push(p); hashedSha = delta.sha || ""; },
+    selfSha() { return hashedSha; },
+    applyAsync(oldApk, patch, out) { log.applied.push([oldApk, patch, out]); return true; },
+    status() { return statuses.length > 1 ? statuses.shift() : statuses[0]; },
+  };
   const ctx = {
     Date, Math, String, Number, JSON, RegExp,
+    setTimeout: (fn) => fn(),
     uni: {
       request(o) {
         log.requests.push(o.url);
@@ -38,10 +46,11 @@ function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files 
             addEventListener: (ev, fn) => listeners.push(fn),
             start() {
               log.downloads.push({ url, opts });
-              const total = dl.size || 1000;
+              const r = typeof dl === "function" ? dl(url) : dl;
+              const total = r.size || 1000;
               listeners.forEach((fn) => fn({ state: 3, totalSize: total, downloadedSize: total / 2 }, 200));
-              if (dl.hold) return;
-              cb({ filename: opts.filename + url.split("/").pop(), downloadedSize: total, totalSize: total }, dl.status);
+              if (r.hold) return;
+              cb({ filename: opts.filename + url.split("/").pop(), downloadedSize: total, totalSize: total }, r.status);
             },
           };
         },
@@ -53,8 +62,24 @@ function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files 
           else fail({ message: "签名不一致" });
         },
       },
+      android: delta ? {
+        importClass(name) {
+          if (delta.missing || name !== "com.zhgc.kebiao.ZhgcDelta") throw new Error("class not found");
+          return Delta;
+        },
+        runtimeMainActivity: () => ({}),
+        invoke: (obj, m) => (m === "getPackageCodePath" ? "/data/app/com.yhkj.gcxy/base.apk" : null),
+      } : undefined,
       io: {
-        resolveLocalFileSystemURL(dir, cb) {
+        convertLocalFileSystemURL: (p) => "/sdcard/app/" + p,
+        FileReader: function () {
+          this.readAsText = () => this.onloadend({ target: { result: infoJson } });
+        },
+        resolveLocalFileSystemURL(dir, cb, fail) {
+          if (dir === "_www/zhgc-patch.json") {
+            if (mine.noInfo) return fail({ message: "not found" });
+            return cb({ file: (ok) => ok({}) });
+          }
           cb({ createReader: () => ({ readEntries: (fn) => fn(files.map((name) => ({ name, remove: () => log.removed.push(name) }))) }) });
         },
       },
@@ -98,7 +123,7 @@ function check(name, cond, info) {
   const { upd, log, page } = setup({ server: both(rel("1.1.0", BUILD + 100), NOTFOUND), dl: { status: 200, size: 1000 } });
   const o = page();
   upd.mount(o);
-  check("打开关于页：有新版只提示，不下载", o.versionName === ME + " · 有新版 v1.1.0" && log.downloads.length === 0, o.versionName);
+  check("打开关于页：有新版只提示（带下载大小），不下载", o.versionName === ME + " · 有新版 v1.1.0（1 KB）" && log.downloads.length === 0, o.versionName);
   upd.click(o);
   check("点检查更新：下载服务器上的 APK", log.downloads[0] && log.downloads[0].url === BASE + `zhgc-kebiao-${BUILD + 100}.apk` && log.downloads[0].opts.filename === "_doc/update/", log.downloads);
   check("下载进度写在版本行里", log.shown.some((t) => t.endsWith("· 下载中 50%")), log.shown);
@@ -129,7 +154,7 @@ for (const [name, mine, server, want] of cases) {
   const { upd, page } = setup({ server: both(NOTFOUND, pre("1.1.0", BUILD + 9)) });
   const o = page();
   upd.mount(o);
-  check("有新的测试版：提示写「测试版」", o.versionName === ME + " · 有新版 v1.1.0 测试版", o.versionName);
+  check("有新的测试版：提示写「测试版」", o.versionName === ME + " · 有新版 v1.1.0 测试版（1 KB）", o.versionName);
 }
 {
   const { upd, page } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), mine: { pre: true, semver: "1.1.0" } });
@@ -184,10 +209,10 @@ for (const [name, mine, server, want] of cases) {
   check("安装失败：写出原因", o.versionName.endsWith("· 安装失败：签名不一致"), o.versionName);
 }
 {
-  const files = [`zhgc-kebiao-${BUILD - 100}.apk`, `zhgc-kebiao-${BUILD}(1).apk`, `zhgc-kebiao-${BUILD + 1}.apk`, "other.apk", "__UNI__x.wgt"];
+  const files = [`zhgc-kebiao-${BUILD - 100}.apk`, `zhgc-kebiao-${BUILD}(1).apk`, `zhgc-kebiao-${BUILD + 1}.apk`, `0123456789abcdef-${BUILD + 1}.zdelta`, "other.apk", "__UNI__x.wgt"];
   const { upd, log, page } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), files });
   upd.mount(page());
-  check("打开关于页：删掉下载过的安装包，别的不动", JSON.stringify(log.removed) === JSON.stringify(files.slice(0, 3)), log.removed);
+  check("打开关于页：删掉下载过的安装包和补丁，别的不动", JSON.stringify(log.removed) === JSON.stringify(files.slice(0, 4)), log.removed);
 }
 {
   // 下载还没完（hold）时又点一次：不重复下载；中途重新打开关于页，新页面上接着显示进度，也不删正在下的包
@@ -199,6 +224,68 @@ for (const [name, mine, server, want] of cases) {
   const o2 = page();
   upd.mount(o2);
   check("下载中重新打开关于页：接着显示进度、不再去检查、不删安装包", o2.versionName === ME + " · 下载中 50%" && log.requests.length === 2 && log.removed.length === 0, { v: o2.versionName, req: log.requests.length, rm: log.removed });
+}
+
+// ---- 增量更新 ----
+const SHA = "a".repeat(64);
+const NEWSHA = "b".repeat(64);
+const withPatch = (semver, build, patches, extra = {}) => rel(semver, build, { size: 39068434, sha256: NEWSHA, patches, ...extra });
+const P = (b) => ({ [SHA]: { file: `patches/aaaaaaaaaaaaaaaa-${b}.zdelta`, size: 80000 } });
+// 下载器按地址给出真实大小：补丁 80000 / 90000，完整包 39068434
+const sizes = (u) => ({ status: 200, size: u.endsWith(".zdelta") ? (u.includes("/test/") ? 90000 : 80000) : 39068434 });
+{
+  const { upd, log, page } = setup({ server: both(withPatch("1.1.0", BUILD + 1, P(BUILD + 1)), NOTFOUND), delta: { sha: SHA, statuses: ["running", "running", "ok"] }, dl: sizes });
+  const o = page();
+  upd.mount(o);
+  check("增量：打开关于页就在后台算自己安装包的指纹", log.hashed[0] === "/data/app/com.yhkj.gcxy/base.apk", log.hashed);
+  check("增量：提示的是补丁大小", o.versionName === ME + " · 有新版 v1.1.0（78 KB）", o.versionName);
+  upd.click(o);
+  check("增量：只下载补丁", log.downloads.length === 1 && log.downloads[0].url === BASE + `patches/aaaaaaaaaaaaaaaa-${BUILD + 1}.zdelta`, log.downloads.map((d) => d.url));
+  check("增量：用已装的 APK + 补丁还原到 _doc/update/", JSON.stringify(log.applied[0]) === JSON.stringify(["/data/app/com.yhkj.gcxy/base.apk", `/sdcard/app/_doc/update/aaaaaaaaaaaaaaaa-${BUILD + 1}.zdelta`, `/sdcard/app/_doc/update/zhgc-kebiao-${BUILD + 1}.apk`]), log.applied);
+  check("增量：还原中显示「还原中…」，好了交给系统安装", log.shown.some((t) => t.endsWith("· 还原中…")) && log.installs[0] === `_doc/update/zhgc-kebiao-${BUILD + 1}.apk` && o.versionName.endsWith("· 正在安装"), { i: log.installs, v: o.versionName });
+}
+{
+  const { upd, log, page } = setup({ server: both(withPatch("1.1.0", BUILD + 1, P(BUILD + 1)), NOTFOUND), delta: { sha: SHA, statuses: ["running", "error:还原出来的文件对不上"] }, dl: sizes });
+  upd.click(page());
+  check("增量：还原出错 → 改为下载完整安装包", log.downloads.length === 2 && log.downloads[1].url === BASE + `zhgc-kebiao-${BUILD + 1}.apk` && log.installs[0] === `_doc/update/zhgc-kebiao-${BUILD + 1}.apk`, log.downloads.map((d) => d.url));
+}
+{
+  const { upd, log, page } = setup({ server: both(withPatch("1.1.0", BUILD + 1, P(BUILD + 1)), NOTFOUND), delta: { sha: SHA }, dl: (u) => (u.endsWith(".zdelta") ? { status: 404 } : { status: 200, size: 39068434 }) });
+  upd.click(page());
+  check("增量：补丁下载失败 → 下载完整安装包", log.downloads.length === 2 && log.applied.length === 0 && log.installs.length === 1, log.downloads.map((d) => d.url));
+}
+{
+  const { upd, log, page } = setup({ server: both(withPatch("1.1.0", BUILD + 1, { ["c".repeat(64)]: { file: "patches/cccc-1.zdelta", size: 80000 } }), NOTFOUND), delta: { sha: SHA }, dl: sizes });
+  const o = page();
+  upd.mount(o);
+  check("增量：没有从自己这个版本出发的补丁 → 提示完整大小", o.versionName === ME + " · 有新版 v1.1.0（37 MB）", o.versionName);
+  upd.click(o);
+  check("增量：没有对应补丁 → 下载完整安装包", log.downloads.length === 1 && log.downloads[0].url.endsWith(`zhgc-kebiao-${BUILD + 1}.apk`), log.downloads.map((d) => d.url));
+}
+{
+  const { upd, log, page } = setup({ server: both(withPatch("1.1.0", BUILD + 1, P(BUILD + 1)), NOTFOUND), delta: { sha: SHA, missing: true } });
+  upd.click(page());
+  check("增量：App 里没有 Java 类（旧的包）→ 下载完整安装包", log.downloads.length === 1 && log.downloads[0].url.endsWith(".apk"), log.downloads.map((d) => d.url));
+}
+{
+  const { upd, log, page } = setup({ server: both(withPatch("1.1.0", BUILD + 1, P(BUILD + 1)), NOTFOUND), delta: { sha: "" } });
+  upd.click(page());
+  check("增量：算不出自己的指纹 → 下载完整安装包", log.downloads.length === 1 && log.downloads[0].url.endsWith(".apk"), log.downloads.map((d) => d.url));
+}
+{
+  const tp = { [SHA]: { file: `test/patches/aaaaaaaaaaaaaaaa-${BUILD + 9}.zdelta`, size: 90000 } };
+  const t = pre("1.2.0", BUILD + 9, { size: 39068434, sha256: NEWSHA, patches: tp });
+  const { upd, log, page } = setup({ server: both(rel("1.0.0", BUILD), t), delta: { sha: SHA }, dl: sizes });
+  upd.click(page());
+  check("增量：测试版的补丁在 test/patches/ 下", log.downloads[0] && log.downloads[0].url === BASE + `test/patches/aaaaaaaaaaaaaaaa-${BUILD + 9}.zdelta` && log.installs[0] === `_doc/update/zhgc-kebiao-${BUILD + 9}.apk`, log.downloads.map((d) => d.url));
+}
+
+{
+  const { upd, log, page } = setup({ server: both(rel("1.2.0", BUILD + 1), NOTFOUND), mine: { noInfo: true } });
+  const o = page();
+  upd.mount(o);
+  upd.click(o);
+  check("读不到 zhgc-patch.json：版本行写出来，不去检查更新", o.versionName === "7.09.0202 · 读不到补丁版本" && log.requests.length === 0, { v: o.versionName, r: log.requests });
 }
 
 console.log(failed ? `\n${failed} 项失败` : "\n全部通过");

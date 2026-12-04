@@ -67,6 +67,13 @@ App 的日历接口能拿到周次，但要按这个顺序：
   - `showModal:()=>{n.value.open("about")}`（点「检查更新」）→ 调 `__YHKJ_UPD__.click(o)`
   - `o.versionName=e.appWgtVersion,`（打开页面时设版本号）→ 后面加 `__YHKJ_UPD__.mount(o)`
   - 状态都写在 `o.versionName` 里（页面显示「版本：V」+ 它），不弹窗。
+- **每次打包会变的东西**（更新地址、版本号、打包编号）写在 `www/zhgc-patch.json`，`app_update.js` 运行时用 `plus.io` 读 `_www/zhgc-patch.json`。别再写进 `app-service.js`：它压缩后将近 1 MB，每次都变的话增量补丁就大了。
+- **增量更新**：
+  - 服务器（`server/zdelta.py`）发布新版时，给 `www/`、`www/test/` 里留着的最近 6 个旧安装包各做一个补丁 `patches/<旧包 SHA-256 前 16 位>-<编号>.zdelta`，生成完自己还原一遍核对，写进 `latest.json` 的 `patches`（旧包 SHA-256 → 文件、大小）。
+  - 格式 ZDLT1（APK 是 zip，按文件比）：一样的文件写成「从旧包复制」，变了的文件、签名块、目录写成新内容（zlib）。详细见 `patch/delta/ZhgcDelta.java` 开头。
+  - 手机上：`plus.android.importClass("com.zhgc.kebiao.ZhgcDelta")`，`runtimeMainActivity().getPackageCodePath()` 拿到已装的 APK，后台算 SHA-256（`hashAsync` / `selfSha`），有对应补丁就下补丁，`applyAsync` 后台还原到 `_doc/update/zhgc-kebiao-<编号>.apk`，`status()` 是 `ok` 才安装。哪一步不行都改为下完整安装包。
+  - Java 类的源码是 `patch/delta/ZhgcDelta.java`，改了要运行 `dev/make-delta-smali.sh`（javac → d8 → apktool 反编译）重新生成 `patch/smali/`，一起提交。`apply.py` 把它放进 `MyWebViewClient` 所在的 smali 目录（classes3）。
+  - 大小（5 Mbps）：只改课表页约 190 KB（0.3 秒）；改了 `app_update.js` / `webpage_week.js` 约 1 MB；改了 smali 约 2.5 MB（classes3.dex 整个变）；完整包 37 MB（1 分钟）。apktool 每次打包都把当前时间写进文件头，所以 1000 多个文件头总是不一样，占了补丁里大约 50 KB。
 - 下载、安装用 App 自带的 `plus.downloader.createDownload(…, {filename:"_doc/update/"})` 和 `plus.runtime.install`，跟 App 自己的升级（`components/changeVersion.vue`）一样。App 有 `REQUEST_INSTALL_PACKAGES` 权限，`usesCleartextTraffic="true"`，所以服务器用 http 就行。
 - **版本号**：仓库根目录的 `VERSION`（`1.0.0` 这样）。改了 App 就加一：修 bug 加第三位，加功能加第二位。测试版显示「v1.1.0 测试版」。关于页写「补丁 v1.0.0」，网页上另外显示打包时间。
 - **新旧怎么比**：手机同时问 `latest.json` 和 `test/latest.json`，比 `[主, 次, 修订, 正式版 1 / 测试版 0, 打包编号]`，装比自己新的里面最新的。打包编号 = 打包时间 `yyyymmddHHMMSS`。所以：版本号大的优先；同一个版本号，正式版比测试版新；再一样比打包时间（测试版改了几次、忘了改版本号都能更新）。测试的时候 `test` 分支要先把版本号加一，不然装着正式版的手机不会更新到测试版（服务器首页会提醒）。`_doc/update/` 里已经装上的旧安装包（编号 ≤ 自己）打开关于页时删掉。
