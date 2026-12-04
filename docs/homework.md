@@ -16,7 +16,8 @@
   颜色（文字 7 种、背景 5 种）、字号（小、正常、大、特大）、链接 / 去掉链接、表格（选行列）、分隔线、清除格式、撤销 / 恢复。
 - 图片：点「图片」打开系统相册，一次可以选很多张（最多 30 张），插在光标处、一张一行，选完马上开始传，同时传两张；
   每张图上写百分比、底下一条进度，等着的写「等待」，没传上的写「重试」（点它再传），右上角 × 删掉。
-- 没交的内容自动存草稿（这个作业下次进来还在），交上去以后删掉。
+- 没交的内容自动存草稿（这个作业下次进来还在），交上去以后删掉。草稿记着当时学校那边的内容，学校的内容变了（在别处交过、被打回）就不用旧草稿；
+  切到「学校原页面」会把我们写的带过去。
 
 ## 怎么做的
 
@@ -35,13 +36,28 @@
 - **提交**：正文的 HTML，图片块换成 `<img src="图片地址" style="max-width:100%">`（跟原来编辑器插图片一样是 `<img src>`），
   放进组件的 `content`，再调组件自己的 `saveEditor()`：它调 `POST /educationFront/studySpace/submitContent`
   （`submitState`、`tchTeachingActivityCode`、`tchTeachingActivityType`、`textContent` = 两次 `encodeURIComponent` 的 HTML），
-  成功提示「提交成功」并返回上一页。失败的话学校页面会提示，我们的按钮恢复，可以再点。
+  成功提示「提交成功」并返回上一页。学校的提示被我们的页面盖住了看不见，所以盯着 `$api.studySpaceSubmitContent` 这一次调用的结果：
+  交上了才删草稿；没交上在我们页面上红字写原因（学校返回的 message）、发送恢复；请求没回来之前不能再点。
 - **打回、保存过的作业**：学校页面会把以前的内容读进 `content`（`GET /educationFront/studySpace/getContent`），
   我们把它原样填回正文（去掉脚本和 `on…` 属性），图片算已经传好的。用户动过以后就不再覆盖。有草稿的话用草稿（`localStorage` 的 `zhgc_hw_draft:<作业编号>`）。
 - **一次选多张**（App 那边，核心的 `ZhgcPicker`）：网页 `<input type="file" accept="image/*" multiple>` 时，
   `MyWebChromeClient.onShowFileChooser` 开头插的 `ZhgcPicker.open` 接管，打开透明的 `ZhgcPickActivity`：
   安卓 13 起用系统的照片选择器（不用存储权限），更早的用「选择图片」（`ACTION_GET_CONTENT` + 多选）；选好的图片交回给网页。
   不是「多选 + 只要图片」的、补丁开关关着的，还走 App 原来的。
+
+## 键盘、滑动、震动（App 那边的配合，核心的 ZhgcBridge）
+
+网页里多了一个 `window.zhgcNative`（`patch/core/java/ZhgcBridge.java`，在 App 注册自己的 `jsAndroid` 接口那一句后面注册）：
+
+- `haptic(kind)`：系统触感（`tick` 最轻、`tap`、`medium`、`heavy`、`long` 长按），跟着系统的触感开关走。
+  网页的 `navigator.vibrate` 按毫秒震，太短感觉不到，手指刚按下时还常被浏览器拦着。
+  震不震照 fluxdo：点按钮不震；长按（面板格子进自定义、常用按钮显示名字）、光标钮起步和每走一格、切换选择模式、打码每一笔和撤销才震。
+- `lockScroll(on)`：App 打开网页的页面最外层是 weex 的滚动容器（`DCWXScrollView`），网页高度写死；窗口是 adjustResize，
+  键盘一弹出窗口变矮，这个容器就能滚了，手指在网页上一滑就被它抢走（整页带着 App 标题栏一起滚，网页一个 touchmove 都收不到）。
+  它改写了 `dispatchTouchEvent`，不理 `requestDisallowInterceptTouchEvent`。所以交作业页打开时让 App 把窗口改成 adjustNothing
+  （每 300ms 看一眼，被改回去就再改），离开页面、网页从窗口上拿掉时改回原来的模式。adjustNothing 下网页的 `visualViewport` 照样会缩到键盘上面，
+  我们的页面跟着它走；有的输入法报的高度比画出来的矮（实测约 16px），所以键盘开着时卡片离底边留 26px。
+- 网页里：滑动只给真的能滚的地方（正文写长了、展开的面板、上传队列竖着滚，常用一排横着滑），别的 `touchmove` 拦下来。
 
 ## 学校页面的几个名字（网站更新后可能会变）
 

@@ -2,8 +2,9 @@
 // 「提交作业结果」页（#/mobEditor）盖上我们自己的编辑页。样子参考 fluxdo（github.com/Lingyan000/fluxdo）的回复框：
 // 上面是 App 自己的标题栏（我们不再加一层），中间写正文，下面一张浮起来的工具卡片：作业名、编辑 / 光标菜单、发送，
 // 常用按钮一排，点 ^ 展开全部，可以自定义常用的。
-// 这个 App 弹键盘时是把整个窗口往上推（adjustPan），网页不变矮：我们的页面跟着 visualViewport（可见区域）走，
-// 卡片贴在键盘上面；窗口被推上去时网页顶上会钻到状态栏下面，所以键盘开着时正文上面多留一点空。
+// 键盘：App 的窗口是 adjustResize，键盘一弹出外层的原生滚动容器就会抢网页的滑动（整页带着标题栏一起滚）。
+// 页面打开时让 App 把窗口改成 adjustNothing（zhgcNative.lockScroll，见 ZhgcBridge），我们的页面跟着 visualViewport 走，
+// 卡片贴在键盘上面；滑动只给真的能滚的地方。
 // 功能照学校原来的编辑器（vue-html5-editor）：粗体、斜体、下划线、删除线、上下标、标题、引用、列表、对齐、
 // 文字颜色、字号、链接、表格、分隔线、清除格式、撤销恢复；图片从相册一次选多张，插在正文里，每张显示上传进度。
 //
@@ -187,7 +188,6 @@
     ".send.fly:disabled{background:" + C.primary + "}" +
     ".body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:16px 22px 8px}" +
     ".pbody,.qls{overscroll-behavior:contain}" +
-    ":host([data-kb]) .body{padding-top:44px}" +
     // 没键盘：贴着网页底边（下面那截白边是 App 的，画不到）；有键盘：离键盘留一点。
     // 有的输入法报给系统的高度比画出来的矮（实测那台手机 visualViewport 多算了约 16px），所以留 26px，看上去约 10px
     ":host([data-kb]) .card{margin-bottom:26px}" +

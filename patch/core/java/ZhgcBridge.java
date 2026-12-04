@@ -1,6 +1,11 @@
 package com.zhgc.kebiao;
 
+import android.app.Activity;
+import android.content.Context;
+import android.content.ContextWrapper;
 import android.view.HapticFeedbackConstants;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewParent;
@@ -15,16 +20,19 @@ import android.webkit.WebView;
  * apply.py 在 UtsWebviewComponent 里 App 注册自己的 jsAndroid 接口那一句后面插 ZhgcBridge.attach(webview)，
  * 所以网页一打开就有。接口只能让手机震一下、让外层容器别抢网页的滑动，别的什么都做不了。
  *
- * lockScroll：App 打开网页的页面最外层是一个能上下滚的容器（nvue 的 scroll-view），网页的高度是写死的；
+ * lockScroll：App 打开网页的页面最外层是一个能上下滚的容器（weex 的 DCWXScrollView），网页的高度是写死的；
  * 窗口是 adjustResize，键盘一弹出窗口变矮，这个容器就能滚了，手指在网页上一滑就被它抢走（整页带着 App 标题栏一起滚，
- * 还会收起键盘，网页收不到滑动）。锁住以后，每次手指按下都让外层别拦截（requestDisallowInterceptTouchEvent），
- * 滑动都交给网页。交作业页打开时锁，离开时解开。
+ * 网页收不到滑动）。它改写了 dispatchTouchEvent，不理 requestDisallowInterceptTouchEvent，所以锁住时干脆把窗口改成
+ * adjustNothing：键盘弹出窗口不变矮，容器装得下就不会滚（网页的 visualViewport 照样会缩到键盘上面，网页按它排版）。
+ * 解开（或网页从窗口上拿掉）时改回原来的模式。
  * 改了这个文件要运行 dev/make-smali.sh 重新生成 patch/core/smali/。
  */
 public final class ZhgcBridge {
     public static final String NAME = "zhgcNative";
     private final WebView view;
     private volatile boolean lock;
+    private int savedMode = -1; // 锁住前窗口的 softInputMode（主线程里用）
+    private Runnable imePoll;
 
     private ZhgcBridge(WebView view) {
         this.view = view;
@@ -35,6 +43,18 @@ public final class ZhgcBridge {
             if (view != null) {
                 final ZhgcBridge b = new ZhgcBridge(view);
                 view.addJavascriptInterface(b, NAME);
+                // 网页从窗口上拿掉（按返回键关了页面）也要把窗口模式改回去
+                view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                    @Override
+                    public void onViewAttachedToWindow(View v) {
+                    }
+
+                    @Override
+                    public void onViewDetachedFromWindow(View v) {
+                        b.lock = false;
+                        b.stopIme();
+                    }
+                });
                 view.setOnTouchListener(new View.OnTouchListener() {
                     @Override
                     public boolean onTouch(View v, MotionEvent e) {
@@ -58,38 +78,79 @@ public final class ZhgcBridge {
 
     /** 锁住 / 解开外层容器的滚动（交作业页打开时锁）。 */
     @JavascriptInterface
-    public void lockScroll(boolean on) {
+    public void lockScroll(final boolean on) {
         lock = on;
+        view.post(new Runnable() {
+            @Override
+            public void run() {
+                if (on) {
+                    startIme();
+                } else {
+                    stopIme();
+                }
+            }
+        });
     }
 
-    /** tick：最轻（选择、光标走一格）；tap：轻；medium：中；heavy：重；long：长按（跟系统长按一样）。 */
-    @JavascriptInterface
-    public void haptic(String type) {
-        final int c;
-        if ("long".equals(type)) {
-            c = HapticFeedbackConstants.LONG_PRESS;
-        } else if ("tick".equals(type)) {
-            c = HapticFeedbackConstants.CLOCK_TICK;
-        } else if ("medium".equals(type)) {
-            c = HapticFeedbackConstants.KEYBOARD_TAP;
-        } else if ("heavy".equals(type)) {
-            c = 6; // CONTEXT_CLICK（安卓 6 起）
-        } else {
-            c = HapticFeedbackConstants.VIRTUAL_KEY;
+    private Activity activity() {
+        Context c = view.getContext();
+        for (int i = 0; i < 10 && c != null; i++) {
+            if (c instanceof Activity) {
+                return (Activity) c;
+            }
+            c = c instanceof ContextWrapper ? ((ContextWrapper) c).getBaseContext() : null;
         }
+        return null;
+    }
+
+    // 主线程：窗口改成 adjustNothing；App 换页时可能会把模式改回去，锁着的时候每 300ms 看一眼
+    private void startIme() {
         try {
-            view.post(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        view.performHapticFeedback(c, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
-                    } catch (Throwable e) {
-                        // 忽略
+            final Activity a = activity();
+            if (a == null) {
+                return;
+            }
+            final Window w = a.getWindow();
+            if (savedMode < 0) {
+                savedMode = w.getAttributes().softInputMode;
+            }
+            applyNothing(w);
+            if (imePoll == null) {
+                imePoll = new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!lock || imePoll != this) {
+                            return;
+                        }
+                        applyNothing(w);
+                        view.postDelayed(this, 300);
                     }
-                }
-            });
+                };
+                view.post(imePoll);
+            }
         } catch (Throwable e) {
-            // 忽略
+            // 不影响 App
+        }
+    }
+
+    private void applyNothing(Window w) {
+        int mode = w.getAttributes().softInputMode;
+        int want = (mode & ~WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST) | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
+        if (mode != want) {
+            w.setSoftInputMode(want);
+        }
+    }
+
+    void stopIme() {
+        try {
+            imePoll = null;
+            Activity a = activity();
+            if (a != null && savedMode >= 0) {
+                a.getWindow().setSoftInputMode(savedMode);
+            }
+            savedMode = -1;
+        } catch (Throwable e) {
+            // 不影响 App
         }
     }
 
