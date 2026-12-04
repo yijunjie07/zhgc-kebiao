@@ -139,11 +139,14 @@ try {
   };
   // 打开假页面：先到 #/home，再进 #/mobEditor（这样「提交成功 → 返回上一页」能回到 #/home），然后像 App 一样注入 page.js
   let opened = 0;
-  const open = async (qs = "") => {
+  const open = async (qs = "", before = "") => {
     // 每次地址都不一样（n=…），不然只有 # 后面不同时浏览器不会真的重新加载
     await send("Page.navigate", { url: `http://ijx.cqpue.edu.cn:${PORT}/integration_platform/studentApp.html?n=${++opened}&${qs}#/home` });
     await sleep(600);
+    // 假的 App 接口（触感、锁住外层滚动）
+    await js(`window.__lock = []; window.zhgcNative = { haptic() {}, lockScroll(v) { window.__lock.push(v); }, version() { return 2; } }`);
     await js(`localStorage.clear(); location.hash = "#/mobEditor"`);
+    if (before) await js(before);
     await js(PAGE_JS);
     await sleep(700);
   };
@@ -594,8 +597,66 @@ try {
   await open("fail=1");
   await type("只写字");
   await tap(".send");
-  check("提交失败（学校页面不转圈了、还停在这里）：发送恢复，可以再点", await until(`(() => { const b = ${BTN}; return b && !b.disabled && !b.classList.contains("fly"); })()`, 5000), await st());
+  check("没交上：红字写出学校返回的原因（学校的提示被我们盖住了）", await until(`${SR}.querySelector(".stat").textContent === "没交上：服务器忙" && ${SR}.querySelector(".stat").classList.contains("bad")`, 5000), (await st()).stat);
+  check("提交失败：发送恢复，可以再点", await until(`(() => { const b = ${BTN}; return b && !b.disabled && !b.classList.contains("fly"); })()`, 3000), await st());
+  check("没交上：草稿还在", await until(`/只写字/.test(localStorage.getItem("zhgc_hw_draft:A1") || "")`, 3000));
+  await type("！");
+  check("接着写：红字没了", (await st()).stat === "4 字", (await st()).stat);
   check("只写字也能交", /^<div>只写字<\/div>$|^只写字$/.test(await js("window.__saved[0]")), await js("window.__saved[0]"));
+
+  // ---- 点了发送马上离开（提交还没回来，最后没交上）：草稿不能丢 ----
+  await open("fail=1&delay=1500");
+  await type("网慢的时候");
+  await sleep(1000);
+  await tap(".send");
+  await sleep(100);
+  await js(`history.back()`);
+  await sleep(2000);
+  check("提交中就离开、后来没交上：草稿还在", /网慢的时候/.test(await js(`localStorage.getItem("zhgc_hw_draft:A1") || ""`)), await js(`localStorage.getItem("zhgc_hw_draft:A1")`));
+
+  // ---- 只有一个空的列表：不算内容，不能交 ----
+  await open();
+  await js(`${ED}.focus()`);
+  await tap('[data-tool="ul"]');
+  await sleep(150);
+  s = await st();
+  check("空的列表不算内容：发送是灰的", s && s.fab === "灰" && /<li>/.test(s.html), s);
+
+  // ---- 草稿记着当时学校的内容：学校的内容变了就不用旧草稿 ----
+  const draftOf = (html, base) => `localStorage.setItem("zhgc_hw_draft:A1", ${JSON.stringify(JSON.stringify({ v: 2, html, base }))})`;
+  await open("old=" + encodeURIComponent("<div>学校的新内容</div>"), draftOf("<div>我的旧草稿</div>", "<div>学校的旧内容</div>"));
+  await sleep(500);
+  s = await st();
+  check("学校的内容变了（在别处交过 / 被打回）：用学校的，旧草稿删掉", s && /学校的新内容/.test(s.html) && !/旧草稿/.test(s.html) && !(await js(`localStorage.getItem("zhgc_hw_draft:A1")`)), s && s.html);
+  await open("old=" + encodeURIComponent("<div>学校的旧内容</div>"), draftOf("<div>我的草稿</div>", "<div>学校的旧内容</div>"));
+  await sleep(500);
+  s = await st();
+  check("学校的内容没变：用草稿", s && /我的草稿/.test(s.html), s && s.html);
+  await open("", draftOf("<div>新作业的草稿</div>", ""));
+  s = await st();
+  check("还没交过的作业（学校没有内容）：直接用草稿", s && /新作业的草稿/.test(s.html), s && s.html);
+  await open("", `localStorage.setItem("zhgc_hw_draft:A1", "<div>以前格式的草稿</div>")`);
+  check("以前只存了 HTML 的草稿也认", /以前格式的草稿/.test((await st()).html));
+
+  // ---- 学校原页面：把我们写的带过去 ----
+  await open();
+  await type("带过去");
+  await tap('[data-act="editmenu"]');
+  await js(`${SR}.querySelector('.pop [data-g="original"]').click()`);
+  await sleep(300);
+  check("切到学校原页面：我们写的放进学校的编辑器", /带过去/.test(await js("window.__vm.content")), await js("window.__vm.content"));
+
+  // ---- 引用：中间空行回车拆成两段 ----
+  // （拼音输入：电脑上的无头 Chrome 用 Input.imeSetComposition 模拟时，引用里会多出拼音字母，但页面上元素多几个少几个结果就不一样，
+  //  把我们的事件、样式全关掉也一样，纯输入框不会；手机上用真的拼音输入法没有这个问题。所以这里不测，代码里拼音输入期间什么都不碰）
+  await open();
+  await js(`(() => { const ed = ${ED}; ed.innerHTML = "<blockquote><div>甲</div><div><br></div><div>乙</div></blockquote>"; ed.focus(); const s = ${SR}.getSelection(); s.collapse(ed.querySelector("blockquote").children[1], 0); })()`);
+  await sleep(100);
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: "\r", unmodifiedText: "\r" });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await sleep(120);
+  s = await st();
+  check("引用中间的空行回车：拆成上下两个引用，中间一行正文", s && /^<blockquote><div>甲<\/div><\/blockquote><div><br><\/div><blockquote><div>乙<\/div><\/blockquote>$/.test(s.html), s && s.html);
 
   // ---- 打回 / 保存过的：读回以前的内容；学校要「保存」 ----
   await open("save=1&old=" + encodeURIComponent('<div>上次写的</div><div><b>第二行</b>&amp;</div><div><img src="https://ijx.cqpue.edu.cn/files/old.jpg" onerror="alert(1)"></div>'));
@@ -623,8 +684,10 @@ try {
 
   // ---- 离开页面 ----
   await open();
+  check("打开时让 App 锁住外层滚动（键盘弹出后外层容器会抢网页的滑动）", JSON.stringify(await js("window.__lock")) === "[true]", await js("window.__lock"));
   await js(`location.hash = "#/home"`);
   check("离开提交页：我们的页面撤掉", await until(`!document.getElementById("zhgc-hw")`));
+  check("离开时解开", JSON.stringify(await js("window.__lock")) === "[true,false]", await js("window.__lock"));
   await js(`location.hash = "#/mobEditor"`);
   check("再进来：又盖上", await until(`!!document.getElementById("zhgc-hw")`));
   check("页面没报错", errors.length === 0, errors);

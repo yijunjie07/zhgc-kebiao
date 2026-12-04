@@ -119,7 +119,7 @@
     { id: "cut", lb: "剪切", sec: "编辑", cmd: "cut" },
     { id: "paste", lb: "粘贴", sec: "编辑", run: function () { paste(); } },
     { id: "clearall", lb: "清空", sec: "编辑", run: function () { selectAll(); exec("delete"); } },
-    { id: "original", lb: "学校原页面", sec: "编辑", run: function () { skipVm = vm; unmount(); } }
+    { id: "original", lb: "学校原页面", sec: "编辑", run: function () { var v = vm; setSchool(serialize(false)); skipVm = v; unmount(); } }
   ];
   var BY = {};
   TOOLS.forEach(function (t) { BY[t.id] = t; });
@@ -185,7 +185,8 @@
     ".send.fly svg{transform:translate(26px,-26px);opacity:0;transition:transform .26s cubic-bezier(.11,0,.5,0),opacity .17s linear .09s}" +
     ".send.fly .spin{opacity:1;transition:opacity .09s linear .17s}" +
     ".send.fly:disabled{background:" + C.primary + "}" +
-    ".body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px 22px 8px}" +
+    ".body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:16px 22px 8px}" +
+    ".pbody,.qls{overscroll-behavior:contain}" +
     ":host([data-kb]) .body{padding-top:44px}" +
     // 没键盘：贴着网页底边（下面那截白边是 App 的，画不到）；有键盘：离键盘留一点。
     // 有的输入法报给系统的高度比画出来的矮（实测那台手机 visualViewport 多算了约 16px），所以留 26px，看上去约 10px
@@ -373,6 +374,7 @@
 
   function mount(v) {
     vm = v;
+    lastFit = "";
     items = {};
     range = null;
     touched = false;
@@ -448,6 +450,10 @@
       if (knob) swipeStart(e, b);
       else cardDragStart(e);
     });
+    // 键盘开着时，滑动要是传给了整个网页，系统会跟着把 App 窗口上下推（adjustPan），页面跟着重排，很卡：
+    // 只让真的能滚的地方滚（正文写长了、展开的面板、上传队列竖着滚，常用一排横着滑），别的滑动拦下来
+    sr.addEventListener("touchstart", onTouchStart, { passive: true });
+    sr.addEventListener("touchmove", onTouchMove, { passive: false });
     sr.addEventListener("pointerup", unpress);
     sr.addEventListener("pointercancel", unpress);
     sr.addEventListener("pointermove", function (e) {
@@ -461,7 +467,26 @@
     });
     sr.addEventListener("click", onClick);
     ui.ed.addEventListener("beforeinput", onBeforeInput);
-    ui.ed.addEventListener("input", function () {
+    // 拼音输入期间什么都别碰（问按钮状态、挪节点、改选区都可能把正在拼的字提前确认，多出拼音字母）
+    ui.ed.addEventListener("compositionstart", function () {
+      composing = true;
+    });
+    ui.ed.addEventListener("compositionend", function () {
+      composing = false;
+      setTimeout(function () {
+        if (!root || composing) return;
+        fixQuotes();
+        onSel();
+      }, 0);
+    });
+    ui.ed.addEventListener("input", function (e) {
+      submitErr = "";
+      if (e.isComposing || e.inputType === "insertCompositionText") {
+        // 拼音还没选字：不整理引用（会把正在输入的字挪走，多出拼音字母）
+        touched = true;
+        changed();
+        return;
+      }
       hist.u++;
       hist.r = 0;
       fixQuotes();
@@ -489,23 +514,71 @@
     }
     window.addEventListener("resize", fit);
     fit();
+    lockScroll(true);
 
     try { document.execCommand("styleWithCSS", false, true); } catch (e) {}
+    checkPaste();
     drawQuick();
     drawPanel();
     drawKnob();
     // 草稿优先（这个作业上次没交的），没有就用学校读回的以前的内容（打回、保存过的，异步来）
-    var draft = load(DRAFT_KEY + (a.tchTeachingActivityCode || ""));
-    if (draft) {
-      setContent(draft);
+    // 草稿（这个作业上次没交的）记着当时学校那边的内容（base）：学校的内容没变才用草稿，变了（比如在学校原页面 / 电脑上交了、
+    // 又被打回）就用学校的。学校的内容是异步读回来的：草稿的 base 不是空的话，先显示草稿，等读回来再比
+    var key = DRAFT_KEY + (a.tchTeachingActivityCode || "");
+    var d = parseDraft(load(key));
+    serverBase = vm.content || "";
+    draftPending = null;
+    if (d && d.base === serverBase) {
+      setContent(d.html);
       touched = true;
+    } else if (d && !serverBase) {
+      setContent(d.html);
+      touched = true;
+      draftPending = d;
+      draftWait = setTimeout(function () {
+        // 学校那边一直没有内容（跟草稿记的不一样）：草稿过时了
+        if (!draftPending || !root) return;
+        draftPending = null;
+        store(key, null);
+        touched = false;
+        setContent("");
+      }, 4000);
     } else {
-      setContent(vm.content || "");
+      if (d) store(key, null);
+      setContent(serverBase);
     }
     unwatch = vm.$watch("content", function (c) {
-      if (!touched && !submitting) setContent(c || "");
+      if (ourSet) return; // 是我们自己放进去的（提交、切到学校原页面）
+      serverBase = c || "";
+      if (draftPending) {
+        var dp = draftPending;
+        draftPending = null;
+        clearTimeout(draftWait);
+        if (dp.base !== serverBase) {
+          store(key, null);
+          touched = false;
+          setContent(serverBase);
+        }
+        return;
+      }
+      if (!touched && !submitting) setContent(serverBase);
     });
     changed();
+  }
+  var serverBase = "", draftPending = null, draftWait = null, ourSet = false, composing = false;
+  function parseDraft(raw) {
+    if (!raw) return null;
+    try {
+      var o = JSON.parse(raw);
+      if (o && o.v === 2 && typeof o.html === "string") return { html: o.html, base: o.base || "" };
+    } catch (e) {}
+    return { html: raw, base: "" }; // 以前的草稿只存了 HTML
+  }
+  // 把我们的内容放进学校页面的组件（提交、切到学校原页面），学校的 content 监听不要当成「学校读回了新内容」
+  function setSchool(html) {
+    ourSet = true;
+    vm.content = html;
+    vm.$nextTick(function () { ourSet = false; });
   }
 
   function unmount() {
@@ -519,8 +592,10 @@
       it.gone = true;
       if (it.xhr) try { it.xhr.abort(); } catch (e) {}
     });
-    if (submitting && vm) store(DRAFT_KEY + (activity().tchTeachingActivityCode || ""), null); // 交上去了（学校页面返回了），草稿删掉
-    else saveDraft();
+    saveDraft(); // 提交中不存（submitting），交上了的话提交那边已经删了草稿
+    clearTimeout(draftWait);
+    longEnd();
+    if (ui.card) clearTimeout(ui.card._t);
     if (unwatch) unwatch();
     document.removeEventListener("selectionchange", onSel);
     if (window.visualViewport) {
@@ -528,6 +603,7 @@
       visualViewport.removeEventListener("scroll", fit);
     }
     window.removeEventListener("resize", fit);
+    lockScroll(false);
     clearTimeout(draftTimer);
     if (root && root.parentNode) root.parentNode.removeChild(root);
     root = sr = vm = unwatch = null;
@@ -536,10 +612,14 @@
   }
 
   // 跟着可见区域（键盘挡住的部分不算）走：卡片总在键盘上面
+  var lastFit = "";
   function fit() {
     if (!root) return;
     var v = window.visualViewport;
     var top = v ? v.offsetTop : 0, h = v ? v.height : innerHeight;
+    var key = Math.round(top) + "," + Math.round(h);
+    if (key === lastFit) return; // 没变就不动（每次都改样式会让整个页面重排）
+    lastFit = key;
     root.style.top = top + "px";
     root.style.bottom = "auto";
     root.style.height = h + "px";
@@ -571,6 +651,7 @@
       img.parentNode.replaceChild(span.firstChild, img);
     });
     ui.ed.innerHTML = box.innerHTML;
+    fixQuotes();
     Object.keys(items).forEach(function (id) { paint(id); });
     changed();
   }
@@ -599,10 +680,11 @@
   }
 
   function saveDraft() {
-    if (!vm || !touched || submitting) return;
+    if (!vm || !touched || submitting || draftPending) return;
     var code = activity().tchTeachingActivityCode;
     if (!code) return;
-    store(DRAFT_KEY + code, serialize(true) || null);
+    var html = serialize(true);
+    store(DRAFT_KEY + code, html ? JSON.stringify({ v: 2, html: html, base: serverBase }) : null);
   }
 
   function present() {
@@ -624,16 +706,17 @@
       var ed = ui.ed;
       var imgs = present();
       var text = ed.textContent.replace(/\s/g, "");
-      var empty = !text && !imgs.length && !ed.querySelector("hr,table,li");
-      ed.classList.toggle("empty", empty);
+      // 跟 serialize 一个规则：没有字、没有图片 / 分隔线 / 表格就是空的（空的列表、引用不算内容，发送是灰的）
+      var empty = !text && !imgs.length && !ed.querySelector("hr,table");
+      ed.classList.toggle("empty", empty && !ed.querySelector("li,blockquote,h3,ul,ol"));
       var up = 0, fail = 0, done = 0;
       imgs.forEach(function (it) {
         if (it.status === "done") done++;
         else if (it.status === "fail") fail++;
         else up++;
       });
-      ui.stat.classList.toggle("bad", !!fail);
-      ui.stat.textContent = fail ? "有 " + fail + " 张没传上，点图片重试" : text ? text.length + " 字" : "";
+      ui.stat.classList.toggle("bad", !!fail || !!submitErr);
+      ui.stat.textContent = submitErr || (fail ? "有 " + fail + " 张没传上，点图片重试" : text ? text.length + " 字" : "");
       drawQueue();
       ui.fab.disabled = submitting || !!up || !!fail || empty;
       var fs = vm && vm.isSave ? "save" : "send";
@@ -645,6 +728,33 @@
       clearTimeout(draftTimer);
       draftTimer = setTimeout(saveDraft, 800);
     });
+  }
+
+  // App 外层的容器在键盘弹出后会抢网页的滑动（整页带着标题栏一起滚、还收起键盘），交作业页打开时让 App 锁住它（见 ZhgcBridge）
+  function lockScroll(on) {
+    try {
+      if (window.zhgcNative && window.zhgcNative.lockScroll) window.zhgcNative.lockScroll(!!on);
+    } catch (e) {}
+  }
+
+  // ---- 滑动只给能滚的地方 ----
+  var touch0 = null;
+  function onTouchStart(e) {
+    var t = e.touches[0];
+    var el = e.target.closest ? e.target : null;
+    touch0 = t ? { x: t.clientX, y: t.clientY, v: el && el.closest(".body,.pbody,.qls"), h: el && el.closest(".qs") } : null;
+  }
+  function onTouchMove(e) {
+    if (!touch0 || e.touches.length !== 1 || !e.cancelable) return;
+    var t = e.touches[0], dx = t.clientX - touch0.x, dy = t.clientY - touch0.y;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      if (!touch0.h) e.preventDefault();
+      return;
+    }
+    var sc = touch0.v;
+    if (!sc) return e.preventDefault();
+    var up = sc.scrollTop > 0, down = sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1;
+    if ((dy > 0 && !up) || (dy < 0 && !down)) e.preventDefault();
   }
 
   // ---- 震动、按下反馈 ----
@@ -890,7 +1000,7 @@
     return sr && sr.getSelection ? sr.getSelection() : document.getSelection();
   }
   function onSel() {
-    if (!root) return;
+    if (!root || composing) return;
     var s = sel();
     if (s && s.rangeCount && ui.ed.contains(s.anchorNode)) {
       range = s.getRangeAt(0).cloneRange();
@@ -975,7 +1085,7 @@
     } catch (e) {}
   }
   function fixQuotes() {
-    if (!ui.ed) return;
+    if (!ui.ed || composing) return;
     var qs = [].slice.call(ui.ed.querySelectorAll("blockquote"));
     if (!qs.length) return;
     var c = caretSave();
@@ -1040,8 +1150,15 @@
     e.preventDefault();
     var out = document.createElement("div");
     out.appendChild(document.createElement("br"));
+    var rest = null;
+    if (line && line.parentNode === q && line.nextSibling) {
+      // 中间的空行：后面的几行另成一个引用
+      rest = document.createElement("blockquote");
+      while (line.nextSibling) rest.appendChild(line.nextSibling);
+    }
     if (line) line.parentNode.removeChild(line);
     q.parentNode.insertBefore(out, q.nextSibling);
+    if (rest) q.parentNode.insertBefore(rest, out.nextSibling);
     if (!/\S/.test(q.textContent) && !q.querySelector("img,.zh-img")) q.parentNode.removeChild(q);
     var r = document.createRange();
     r.setStart(out, 0);
@@ -1059,6 +1176,17 @@
     var s = sel();
     s.selectAllChildren(ui.ed);
     onSel();
+  }
+  // App 里的网页一般读不到剪贴板（没给权限，readText 会悄悄失败），这种时候「粘贴」变灰；长按正文用系统的粘贴
+  var pasteOk = false;
+  function checkPaste() {
+    pasteOk = false;
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.readText || !navigator.permissions) return;
+      navigator.permissions.query({ name: "clipboard-read" }).then(function (st) {
+        pasteOk = st.state === "granted";
+      }).catch(function () {});
+    } catch (e) {}
   }
   function paste() {
     if (!navigator.clipboard || !navigator.clipboard.readText) return;
@@ -1078,7 +1206,7 @@
 
   // 常用按钮的「按下」状态（光标在粗体里，粗体按钮就亮）
   function drawState() {
-    if (!ui.qs) return;
+    if (!ui.qs || composing) return;
     var s = sel();
     var inside = s && s.rangeCount && ui.ed.contains(s.anchorNode);
     [].slice.call(ui.qs.querySelectorAll("[data-tool]")).forEach(function (b) {
@@ -1364,7 +1492,7 @@
     if (id === "undo") return hist.u > 0;
     if (id === "redo") return hist.r > 0;
     if (id === "copy" || id === "cut") return !!has;
-    if (id === "paste") return !!(navigator.clipboard && navigator.clipboard.readText);
+    if (id === "paste") return pasteOk;
     if (id === "clearall" || id === "selall") return !ui.ed.classList.contains("empty");
     return true;
   }
@@ -2029,26 +2157,49 @@
   }
 
   // ---- 提交 ----
+  // 提交：交给学校页面组件自己的 saveEditor()（接口、参数、提示、成功返回上一页都是学校的）。
+  // 学校的提示被我们的页面盖住了，看不见，所以盯着学校的提交请求（$api.studySpaceSubmitContent）看结果：
+  // 交上了才删草稿（学校接着返回上一页，我们的页面撤掉）；没交上在我们页面上红字写原因、发送恢复；请求没回来之前不能再点
+  var submitErr = "";
   function submit() {
     if (!vm || submitting || ui.fab.disabled) return;
     closePop();
     if (panelOpen) closePanel();
     submitting = true;
+    submitErr = "";
     changed();
-    vm.content = serialize(false);
+    var key = DRAFT_KEY + (activity().tchTeachingActivityCode || "");
+    var api = vm.$api, orig = api && api.studySpaceSubmitContent, seen = false;
+    if (typeof orig === "function") {
+      api.studySpaceSubmitContent = function () {
+        api.studySpaceSubmitContent = orig;
+        seen = true;
+        var pr = orig.apply(this, arguments);
+        if (pr && pr.then) {
+          pr.then(function () {
+            store(key, null);
+          }, function (err) {
+            submitFailed(err);
+          });
+        }
+        return pr;
+      };
+    }
+    setSchool(serialize(false));
     vm.$nextTick(function () {
       try {
-        vm.saveEditor(); // 学校自己的提交：成功会提示并返回上一页（我们的页面跟着撤掉，草稿删掉）
+        vm.saveEditor();
       } catch (e) {
-        submitting = false;
-        changed();
-        return;
+        if (orig) api.studySpaceSubmitContent = orig;
+        return submitFailed(e);
       }
+      if (orig && seen) return;
+      if (orig) api.studySpaceSubmitContent = orig;
+      // 找不到学校的提交接口（网站改了）：退回老办法，看学校页面还转不转圈
       var started = Date.now();
       (function wait() {
         if (!root) return;
         if (vm.btnLoading || Date.now() - started < 800) return setTimeout(wait, 300);
-        // 学校页面不转圈了、我们还在：没交上（原因学校页面已经提示了），可以再点
         setTimeout(function () {
           if (!root || !vm || vm.btnLoading) return;
           submitting = false;
@@ -2056,6 +2207,12 @@
         }, 800);
       })();
     });
+  }
+  function submitFailed(err) {
+    var msg = err && (err.message || err.msg || (err.data && err.data.message)) || "";
+    submitting = false;
+    submitErr = "没交上" + (msg ? "：" + String(msg).slice(0, 40) : "，再点一次试试");
+    if (root) changed();
   }
 
   window.__ZHGC_HOMEWORK__ = { tick: tick };
