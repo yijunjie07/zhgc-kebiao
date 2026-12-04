@@ -8,5 +8,10 @@ dist/
 *.keystore
 *.jks
 
+# 一键更新：本机打包用的地址（见 local.conf.example）、服务器上的设置和数据（见 server/README.md）
+local.conf
+server/.env
+server/data/
+
 .DS_Store
 node_modules/

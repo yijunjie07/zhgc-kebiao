@@ -1,0 +1,5 @@
+# 在 Mac 上打包时用的设置。复制一份再改：cp local.conf.example local.conf（local.conf 不会提交）
+#
+# 平时 App 由服务器上的更新容器自动打包（见 server/README.md），用不着这个文件。
+# 只有在 Mac 上自己打包、又想让这个包也能「检查更新」时才写：跟服务器 .env 里的 PUBLIC_URL 一样。
+UPDATE_URL="http://203.0.113.10:8090/change-this-to-random-letters/"

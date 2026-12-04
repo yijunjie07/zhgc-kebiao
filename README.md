@@ -56,6 +56,10 @@ adb install -r dist/zhgc-kebiao.apk
 - 第一次运行会在根目录生成签名文件 `local-patch.keystore`。**以后一直用它**，换了签名手机上就没法覆盖安装；别删，也别提交。
 - 签名跟官方版不一样，第一次装要先卸载官方版（要重新登录）。
 
+### 一键更新（可选）
+
+有自己的服务器的话，可以在上面跑一个 Docker 容器：它自己从 GitHub 拉代码打包（`main` 分支是正式版，`test` 分支是测试版），手机上 **我的 → 关于 → 检查更新** 就能装新版，不用再传安装包。见 [server/README.md](server/README.md)。
+
 ## 开发
 
 主要改 `patch/schedule_beautify.js`。不用每次都打包装手机：
@@ -69,6 +73,7 @@ node dev/serve.mjs         # 打开 http://127.0.0.1:18765/dev/preview.html
 ```bash
 node dev/shot.mjs 'now=2026-12-03T14:20&app=14' /tmp/kb shot:main   # 无头 Chrome 截图
 node dev/test-webpage-week.mjs                                      # 测「向校历要本周」那段
+node dev/test-app-update.mjs                                        # 测一键更新那段
 ```
 
 更多见 [dev/README.md](dev/README.md)。接手开发前建议先看 [docs/NOTES.md](docs/NOTES.md)：注入原理、周次从哪来、App 自己的几个坑、界面上的约定。
@@ -80,8 +85,12 @@ patch/
   schedule_beautify.js   课表页面（注入到教务网页里，主要在这里开发）
   SchedulePatch.smali    注入器：读 assets 里的脚本，evaluateJavascript 进网页
   webpage_week.js        插进 App webPage.js：打开课表时向学校校历要本周
-  apply.py               把上面三样打进 apktool 解包目录
+  app_update.js          插进 App app-service.js：「我的 → 关于」里的一键更新（可选）
+  apply.py               把上面这些打进 apktool 解包目录
+  release_info.py        生成一键更新用的 dist/latest.json
 build.sh                 原版 APK → 解包 → 打补丁 → 打包 → 对齐 → 签名
+server/                  一键更新的服务器（Docker）：自己拉代码打包，给 App 提供新版
+local.conf.example       在 Mac 上打包时也要一键更新的话，写更新地址（复制成 local.conf）
 dev/                     本地模拟页、预览、截图脚本、测试
 docs/NOTES.md            技术笔记
 ```
