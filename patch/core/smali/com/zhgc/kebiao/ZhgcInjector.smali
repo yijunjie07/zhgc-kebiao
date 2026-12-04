@@ -13,7 +13,7 @@
 .method private constructor <init>()V
     .locals 0
 
-    .line 19
+    .line 20
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 
     return-void
@@ -26,9 +26,20 @@
 
     goto :goto_2
 
-    .line 27
+    .line 28
     :cond_0
     :try_start_0
+    invoke-virtual {p0}, Landroid/webkit/WebView;->getContext()Landroid/content/Context;
+
+    move-result-object p1
+
+    invoke-static {p1}, Lcom/zhgc/kebiao/ZhgcSwitch;->syncDevtools(Landroid/content/Context;)V
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    .line 33
+    :catchall_0
+    :try_start_1
     invoke-static {p0}, Lcom/zhgc/kebiao/ZhgcSwitch;->enabled(Landroid/webkit/WebView;)Z
 
     move-result p1
@@ -37,13 +48,13 @@
 
     goto :goto_2
 
-    .line 30
+    .line 36
     :cond_1
     sget-object p1, Lcom/zhgc/kebiao/ZhgcInjector;->cachedJs:Ljava/lang/String;
 
     if-nez p1, :cond_3
 
-    .line 32
+    .line 38
     invoke-virtual {p0}, Landroid/webkit/WebView;->getContext()Landroid/content/Context;
 
     move-result-object p1
@@ -57,21 +68,21 @@
     invoke-virtual {p1, v0}, Landroid/content/res/AssetManager;->open(Ljava/lang/String;)Ljava/io/InputStream;
 
     move-result-object p1
-    :try_end_0
-    .catchall {:try_start_0 .. :try_end_0} :catchall_1
+    :try_end_1
+    .catchall {:try_start_1 .. :try_end_1} :catchall_2
 
-    .line 34
-    :try_start_1
+    .line 40
+    :try_start_2
     new-instance v0, Ljava/io/ByteArrayOutputStream;
 
     invoke-direct {v0}, Ljava/io/ByteArrayOutputStream;-><init>()V
 
     const/16 v1, 0x1000
 
-    .line 35
+    .line 41
     new-array v1, v1, [B
 
-    .line 37
+    .line 43
     :goto_0
     invoke-virtual {p1, v1}, Ljava/io/InputStream;->read([B)I
 
@@ -83,12 +94,12 @@
 
     const/4 v3, 0x0
 
-    .line 38
+    .line 44
     invoke-virtual {v0, v1, v3, v2}, Ljava/io/ByteArrayOutputStream;->write([BII)V
 
     goto :goto_0
 
-    .line 40
+    .line 46
     :cond_2
     new-instance v1, Ljava/lang/String;
 
@@ -99,30 +110,30 @@
     const-string v2, "UTF-8"
 
     invoke-direct {v1, v0, v2}, Ljava/lang/String;-><init>([BLjava/lang/String;)V
-    :try_end_1
-    .catchall {:try_start_1 .. :try_end_1} :catchall_0
+    :try_end_2
+    .catchall {:try_start_2 .. :try_end_2} :catchall_1
 
-    .line 42
-    :try_start_2
+    .line 48
+    :try_start_3
     invoke-virtual {p1}, Ljava/io/InputStream;->close()V
 
-    .line 44
+    .line 50
     sput-object v1, Lcom/zhgc/kebiao/ZhgcInjector;->cachedJs:Ljava/lang/String;
 
     move-object p1, v1
 
     goto :goto_1
 
-    :catchall_0
+    :catchall_1
     move-exception p0
 
-    .line 42
+    .line 48
     invoke-virtual {p1}, Ljava/io/InputStream;->close()V
 
-    .line 43
+    .line 49
     throw p0
 
-    .line 46
+    .line 52
     :cond_3
     :goto_1
     invoke-virtual {p1}, Ljava/lang/String;->length()I
@@ -133,12 +144,12 @@
 
     const/4 v0, 0x0
 
-    .line 47
+    .line 53
     invoke-virtual {p0, p1, v0}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
-    :try_end_2
-    .catchall {:try_start_2 .. :try_end_2} :catchall_1
+    :try_end_3
+    .catchall {:try_start_3 .. :try_end_3} :catchall_2
 
-    :catchall_1
+    :catchall_2
     :cond_4
     :goto_2
     return-void

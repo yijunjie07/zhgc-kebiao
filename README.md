@@ -8,7 +8,9 @@
 - 课程块实色、一屏放下一天；点开看时间、教室、老师、周次
 - 加载时只转圈，不弹窗，也不会把课表清空
 
-做法：拿原版 APK，用 apktool 解包，打上 `patch/` 里的补丁，再打包签名。补丁在 App 打开网页时注入功能补丁的脚本（现在有课表），在原网页上面盖一层自己的界面。**这个仓库不包含原 App 的任何代码和安装包。**
+还给「智慧学习」的提交作业页换了一个（见 [docs/homework.md](docs/homework.md)）：写几句话，从相册一次选多张图片，每张显示上传进度，传完点提交。
+
+做法：拿原版 APK，用 apktool 解包，打上 `patch/` 里的补丁，再打包签名。补丁在 App 打开网页时注入功能补丁的脚本（现在有课表、交作业），在原网页上面盖一层自己的界面。**这个仓库不包含原 App 的任何代码和安装包。**
 
 ## 需要的工具
 
@@ -61,6 +63,7 @@ adb install -r dist/zhgc-kebiao.apk
 App 里 **我的 → 关于 → 补丁设置**：
 - **补丁功能**：一键打开 / 关闭所有功能补丁，关掉以后课表页是学校原来的样子，再打开就恢复。补丁版本、检查更新和设置页本身一直都在。
 - **接收测试版**：打开以后检查更新也会装测试版（`test` 分支打的），默认关。
+- 开发者用：连点设置页最下面的补丁版本号 7 次，会多出「网页调试」开关，打开后可以在电脑上（`chrome://inspect`）查看 App 里的网页。
 
 ### 一键更新（可选）
 
@@ -90,11 +93,12 @@ patch/                   只放会进 App 的东西
   apply.py               打补丁：核心 + 每个功能
   release_info.py        生成一键更新用的 dist/latest.json
   core/                  核心（跟具体功能无关）
-    java/                Java 类：ZhgcInjector 注入器、ZhgcSwitch 补丁开关、ZhgcDelta 增量更新
+    java/                Java 类：ZhgcInjector 注入器、ZhgcSwitch 补丁开关、ZhgcDelta 增量更新、ZhgcPicker 网页里一次选多张图片
     smali/               上面的 Java 生成的（dev/make-smali.sh）
     about.js             「我的 → 关于」：补丁版本、检查更新；补丁设置页（settings.css 是它的样式）
   features/
     schedule/            课表：feature.json、page.js（课表页面）、app_week.js（向校历要本周）
+    homework/            交作业：feature.json、page.js（智慧学习的提交作业页）
 build.sh                 原版 APK → 解包 → 打补丁 → 打包 → 对齐 → 签名
 VERSION                  补丁的版本号（改了 App 就加一）
 local.conf.example       在 Mac 上打包时也要一键更新的话，写更新地址（复制成 local.conf）

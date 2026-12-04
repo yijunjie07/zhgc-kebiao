@@ -10,6 +10,7 @@ import java.io.InputStream;
  * 每个脚本自己判断是不是自己的页面。
  *
  * 补丁开关（ZhgcSwitch）关着就不注入。脚本读一次缓存起来。出任何错都不影响 App 原来的功能。
+ * 每次注入时顺便按「网页调试」开关（ZhgcSwitch.devtools，补丁设置页里藏着的）打开 / 关掉 WebView 的调试。
  * 改了这个文件要运行 dev/make-smali.sh 重新生成 patch/core/smali/。
  */
 public final class ZhgcInjector {
@@ -22,6 +23,11 @@ public final class ZhgcInjector {
     public static void inject(WebView view, String url) {
         if (view == null) {
             return;
+        }
+        try {
+            ZhgcSwitch.syncDevtools(view.getContext());
+        } catch (Throwable e) {
+            // 不影响注入
         }
         try {
             if (!ZhgcSwitch.enabled(view)) {

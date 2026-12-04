@@ -1,6 +1,6 @@
 # 技术笔记
 
-接手开发前看这个。按 App 7.09.0202（`com.yhkj.gcxy`，uni-app，`__UNI__54656B9`）写的。课表自己的细节在 [schedule.md](schedule.md)。
+接手开发前看这个。按 App 7.09.0202（`com.yhkj.gcxy`，uni-app，`__UNI__54656B9`）写的。功能自己的细节：课表 [schedule.md](schedule.md)，交作业 [homework.md](homework.md)。
 
 ## 整体结构
 
@@ -9,13 +9,15 @@ patch/                      只放会进 App 的东西（服务器按它判断�
   apply.py                  打补丁：核心 + 每个功能（build.sh 调它）
   release_info.py           生成一键更新用的 dist/latest.json
   core/                     核心：跟具体功能无关
-    java/                   我们的 Java 类：ZhgcInjector 注入器、ZhgcSwitch 补丁开关、ZhgcDelta 增量更新
+    java/                   我们的 Java 类：ZhgcInjector 注入器、ZhgcSwitch 补丁开关、ZhgcDelta 增量更新、
+                            ZhgcPicker + ZhgcPickActivity 网页里一次选多张图片
     smali/                  上面的 Java 生成的 smali（dev/make-smali.sh），apply.py 放进 App
     about.js                「我的 → 关于」页：补丁版本、检查更新、增量更新；补丁设置页
     settings.css            补丁设置页的样式
   features/<功能>/          功能补丁，一个功能一个目录
     feature.json            名字、网页脚本、标题事件代码
     schedule/               课表（page.js 盖在教务课表页上，app_week.js 向校历要周次）
+    homework/               交作业（page.js 盖在智慧学习的「提交作业结果」页上）
 build.sh                    原版 APK → 解包 → apply.py → 打包 → 对齐 → 签名
 dev/                        开发工具和测试：core/ 核心的，<功能>/ 每个功能的，test-all.sh 全部跑一遍
 docs/                       这个文件（架构、核心），<功能>.md 每个功能的说明
@@ -31,6 +33,7 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 2. **App 网页页的标题事件**：`apply.py` 在 `packagesWebpage/webPage/webPage.js` 处理 `i.name==="title"` 的地方后面，插上功能的 `webpage_title` 代码（课表用它向校历要周次）。它跑在 App 里，能用那里压缩后的变量，能调 `uni`、`plus`。
 3. **「我的 → 关于」页**（只在设置了 `UPDATE_URL` 时）：`app-service.js` 最前面插 `core/about.js`，再改关于页：版本号、「检查更新」、下面加一行「补丁设置 ›」；再注册我们的「补丁设置」页（见「补丁设置」）。
 4. **我们的 Java 类**（`core/java/`）放进 `MyWebViewClient` 所在的 smali 目录（classes3，离 dex 上限还远）。改了 Java 要运行 `dev/make-smali.sh`（javac → d8 → apktool 反编译）重新生成 `core/smali/`，一起提交。
+5. **网页选文件**：App 原来的选文件（`MyWebChromeClient.onShowFileChooser`）一次只能选一个、打开通用的文件选择器。`apply.py` 在它开头（注解后面）插 `ZhgcPicker.open(webView, callback, params)`：网页要的是「多选 + 只要图片」（`<input type="file" accept="image/*" multiple>`）时由我们接管，打开 `ZhgcPickActivity`（透明的中转页面，`apply.py` 登记在 `AndroidManifest.xml` 里）：安卓 13 起用系统照片选择器，更早的用 `ACTION_GET_CONTENT` + 多选。别的情况、补丁开关关着，还走 App 原来的。功能的网页脚本只要用标准的 `<input type="file" multiple>`。
 
 ## 怎么加一个功能
 
@@ -54,13 +57,16 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 
 ## 补丁设置
 
-「我的 → 关于」里「检查更新」下面一行「补丁设置 ›」，点进我们自己的页面「补丁设置」，现在有两个开关：
+「我的 → 关于」里「检查更新」下面一行「补丁设置 ›」，点进我们自己的页面「补丁设置」，现在有两个开关（另外藏着一个「网页调试」）：
 
 - **补丁功能**：一键打开 / 关闭**所有功能补丁**。关掉以后注入器不注入网页（课表页是学校原来的样子），功能的 `webpage_title` 代码也不干活（不向校历要周次）。下次打开网页生效。
   - 补丁版本、检查更新、设置页本身不归它管：关掉了照样能更新，也能再打开。
   - 状态存在 SharedPreferences `zhgc_patch` 的 `enabled`（默认 `true`，读不到也当打开），Java 类 `com.zhgc.kebiao.ZhgcSwitch`（`patch/core/java/ZhgcSwitch.java`）：注入器 `ZhgcInjector` 一开头调 `ZhgcSwitch.enabled(WebView)`；功能的 `webpage_title` 代码（课表的 `app_week.js`）、`about.js` 用 `plus.android.importClass("com.zhgc.kebiao.ZhgcSwitch")` 调 `enabled(Context)` / `set(Context, boolean)`（Context 用 `plus.android.runtimeMainActivity()`），出错都当开着。
   - **以后加新的功能补丁，开始干活前都要先看这个开关**（注入器已经替网页脚本看过了）。
 - **接收测试版**：打开以后检查更新也看测试版（`test/latest.json`），默认关。只有 `about.js` 用，存在 App 自己的存储 `uni.setStorageSync("zhgc_patch_beta", true)`。
+- **网页调试**（开发者用，藏着）：设置页最下面一行小字是补丁版本号，连点 7 次（每下间隔不超过 1.5 秒）多出这一行，以后一直显示（`zhgc_patch_dev_shown`）。打开后 App 里的网页可以在电脑上查看（见「调试」），默认关。
+  - 存在 SharedPreferences `zhgc_patch` 的 `devtools`，`ZhgcSwitch.devtools(Context)` / `setDevtools(Context, boolean)`；改了马上生效（在主线程调 `WebView.setWebContentsDebuggingEnabled`），注入器每次注入时也按它同步一次（只关我们自己打开的）。不归「补丁功能」管。
+  - 开着也只有手机开了 USB 调试、而且允许过那台电脑才能看，用完关掉。
 - 切换后不写任何提示；没存上就把开关拨回去。
 
 设置页是怎么加进 App 的（只在设置了 `UPDATE_URL` 时，`apply.py` 的 `patch_about`）：
@@ -115,3 +121,6 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 
 - 每个功能自己的调试办法见 `docs/<功能>.md`（课表：右上角「···」→「调试信息」）。
 - 电脑上：`dev/` 里有各个功能的模拟页（见 [dev/README.md](../dev/README.md)），`./dev/test-all.sh` 跑全部测试。
+- **在手机上看 App 里的真实网页**（做新功能时看学校网页的结构、发了什么请求）：补丁设置页连点最下面的版本号 7 次，打开「网页调试」。
+  手机开 USB 调试插电脑，Chrome 打开 `chrome://inspect`；或者 `adb forward tcp:19222 localabstract:webview_devtools_remote_<App 的进程号>`，再用 DevTools 协议（`http://127.0.0.1:19222/json` 列出网页）。
+  学校的网站（比如 `ijx.cqpue.edu.cn`）电脑上可能连不上，网页的脚本用 DevTools 的 `Debugger.getScriptSource` 从手机上读。用完把「网页调试」关掉。

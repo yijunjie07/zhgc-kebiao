@@ -161,6 +161,24 @@ var __YHKJ_UPD__ = (function () {
     var S = sw();
     try { return S ? !!S.set(plus.android.runtimeMainActivity(), !!on) : false; } catch (e) { return false; }
   }
+  // 网页调试（ZhgcSwitch.devtools）：旧的包没有这个方法就当没有这个开关
+  function hasDev() {
+    var S = sw();
+    return !!(S && S.devtools && S.setDevtools);
+  }
+  function devOn() {
+    var S = sw();
+    try { return hasDev() && !!S.devtools(plus.android.runtimeMainActivity()); } catch (e) { return false; }
+  }
+  function setDev(on) {
+    var S = sw();
+    try { return hasDev() && !!S.setDevtools(plus.android.runtimeMainActivity(), !!on); } catch (e) { return false; }
+  }
+  // 连点版本号 7 次以后一直显示「网页调试」那一行
+  var DEV_SHOWN_KEY = "zhgc_patch_dev_shown";
+  function devShown() {
+    try { return uni.getStorageSync(DEV_SHOWN_KEY) === true; } catch (e) { return false; }
+  }
 
   // 接收测试版：只有这里（检查更新）用，存在 App 自己的存储里，默认关
   var BETA_KEY = "zhgc_patch_beta";
@@ -172,13 +190,26 @@ var __YHKJ_UPD__ = (function () {
   }
 
   // ---- 补丁设置页（packagesMy/my/zhgcSettings/zhgcSettings，apply.py 注册路由、__definePage） ----
-  // 两行：「补丁功能：[开关]」「接收测试版：[开关]」，样式在 patch/core/settings.css。不弹窗、不写提示；没存上就拨回去
+  // 两行：「补丁功能：[开关]」「接收测试版：[开关]」，样式在 patch/core/settings.css。不弹窗、不写提示；没存上就拨回去。
+  // 最下面一行小字是补丁版本号，连点 7 次（每下间隔不超过 1.5 秒）多出一行「网页调试：[开关]」（开发者用，见 ZhgcSwitch）
   function settingsPage() {
     return {
       __name: "zhgcSettings",
       setup: function () {
         var V = Vue;
-        var s = V.reactive({ on: patchOn(), beta: betaOn() });
+        var dev = devOn();
+        var s = V.reactive({ on: patchOn(), beta: betaOn(), dev: dev, shown: hasDev() && (dev || devShown()), ver: VER });
+        var taps = 0, last = 0;
+        loadInfo(function () { s.ver = VER; });
+        function tapVer() {
+          var now = Date.now();
+          taps = now - last <= 1500 ? taps + 1 : 1;
+          last = now;
+          if (taps >= 7 && !s.shown && hasDev()) {
+            s.shown = true;
+            try { uni.setStorageSync(DEV_SHOWN_KEY, true); } catch (e) {}
+          }
+        }
         function change(key, save) {
           return function (x) {
             var on = !!(x && x.detail && x.detail.value);
@@ -197,7 +228,8 @@ var __YHKJ_UPD__ = (function () {
             V.createElementVNode("view", { class: "zhgc-card" }, [
               row("补丁功能：", "on", setPatch),
               row("接收测试版：", "beta", setBeta)
-            ])
+            ].concat(s.shown ? [row("网页调试：", "dev", setDev)] : [])),
+            V.createElementVNode("view", { class: "zhgc-ver", onClick: tapVer }, "补丁 " + (s.ver || ""))
           ]);
         };
       }

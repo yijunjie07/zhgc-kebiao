@@ -42,6 +42,18 @@ SMALI_CALL = ("\n    invoke-static {p1, p2}, Lcom/zhgc/kebiao/ZhgcInjector;"
               "->inject(Landroid/webkit/WebView;Ljava/lang/String;)V\n")
 OLD_SMALI_CALLS = ["\n    invoke-static {p1, p2}, Luts/sdk/modules/appWebview/SchedulePatch;"
                    "->inject(Landroid/webkit/WebView;Ljava/lang/String;)V\n"]
+# 网页选文件：MyWebChromeClient.onShowFileChooser 开头（注解后面）先问 ZhgcPicker.open，接管了就直接返回
+CHOOSER_METHOD = (".method public onShowFileChooser(Landroid/webkit/WebView;Landroid/webkit/ValueCallback;"
+                  "Landroid/webkit/WebChromeClient$FileChooserParams;)Z\n")
+CHOOSER_CALL = ("\n    invoke-static {p1, p2, p3}, Lcom/zhgc/kebiao/ZhgcPicker;->open(Landroid/webkit/WebView;"
+                "Landroid/webkit/ValueCallback;Landroid/webkit/WebChromeClient$FileChooserParams;)Z\n\n"
+                "    move-result v0\n\n    if-eqz v0, :zhgc_picker_orig\n\n    const/4 v0, 0x1\n\n    return v0\n\n"
+                "    :zhgc_picker_orig\n")
+# 相册多选的中转页面，登记在 AndroidManifest.xml 的 </application> 前面
+PICK_ACTIVITY = ('    <activity android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|'
+                 'smallestScreenSize|uiMode" android:excludeFromRecents="true" android:exported="false" '
+                 'android:name="com.zhgc.kebiao.ZhgcPickActivity" '
+                 'android:theme="@android:style/Theme.Translucent.NoTitleBar"/>\n')
 PAGES_ASSET = os.path.join("assets", "zhgc", "pages.js")
 
 # App 网页页的标题事件：功能的 webpage_title 代码插在这后面
@@ -178,6 +190,25 @@ def patch_smali(root):
     write(client, text.replace(SMALI_ANCHOR, SMALI_ANCHOR + SMALI_CALL))
     print(f"  ✓ {os.path.basename(smali_root)}/com/zhgc/kebiao/（{n} 个类），"
           f"{os.path.relpath(client, root)} 的 onPageFinished 调 ZhgcInjector.inject")
+
+    # 网页选文件：多选图片时打开系统相册（ZhgcPicker）
+    chrome = os.path.join(os.path.dirname(client), "MyWebChromeClient.smali")
+    text = read(chrome).replace(CHOOSER_CALL, "")
+    if text.count(CHOOSER_METHOD) != 1:
+        fail(f"MyWebChromeClient.smali 里 onShowFileChooser 出现 {text.count(CHOOSER_METHOD)} 次（应该 1 次）")
+    start = text.index(CHOOSER_METHOD)
+    body = text[start:text.index(".end method", start)]
+    if not re.search(r"\n    \.locals [1-9]", body) or "\n    .end annotation\n" not in body:
+        fail("MyWebChromeClient.onShowFileChooser 的开头跟做补丁时不一样（.locals / 注解），要看一下")
+    at = start + body.index("\n    .end annotation\n") + len("\n    .end annotation\n")
+    write(chrome, text[:at] + CHOOSER_CALL + text[at:])
+    manifest = os.path.join(root, "AndroidManifest.xml")
+    text = read(manifest).replace(PICK_ACTIVITY, "")
+    if text.count("\n    </application>") != 1:
+        fail("AndroidManifest.xml 里 </application> 跟做补丁时不一样，要看一下")
+    write(manifest, text.replace("\n    </application>", "\n" + PICK_ACTIVITY + "    </application>"))
+    print(f"  ✓ {os.path.relpath(chrome, root)} 的 onShowFileChooser 先问 ZhgcPicker（多选图片走系统相册），"
+          "AndroidManifest.xml 登记 ZhgcPickActivity")
 
 
 def webpage_title_snippet(f):
