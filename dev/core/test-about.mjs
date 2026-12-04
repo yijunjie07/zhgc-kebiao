@@ -14,12 +14,13 @@ const SRC = fs.readFileSync(path.join(ROOT, "patch/core/about.js"), "utf8");
 // dl: 下载结果 {status, size, hold: 不回调（还在下载）}，写成函数可以按地址分开；install: "ok" | "fail"
 // delta: 增量更新用的 Java 类 {sha: 已装 APK 的指纹, statuses: 还原时 status() 依次返回的值, missing: 拿不到这个类}
 // sw: 补丁开关 {on: 现在开没开, failSet: 存不上}；beta: 设置里「接收测试版」开没开（下面大部分情况都开着）
-function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files = [], delta = null, sw = null, beta = true }) {
+// answer: 「发现新版本」确认框点哪个："confirm"（更新，默认）| "cancel"
+function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files = [], delta = null, sw = null, beta = true, answer = "confirm" }) {
   const semver = mine.semver || "1.0.0";
   // 跟 patch/apply.py 写的 www/zhgc-patch.json 一样（mine.noInfo：读不到这个文件）
   const infoJson = JSON.stringify({ url: BASE, build: BUILD, semver, pre: !!mine.pre, ver: "v" + semver + (mine.pre ? " 测试版" : "") });
   const src = SRC;
-  const log = { requests: [], downloads: [], installs: [], removed: [], shown: [], hashed: [], applied: [], sets: [] };
+  const log = { requests: [], downloads: [], installs: [], removed: [], shown: [], hashed: [], applied: [], sets: [], modals: [] };
   let swOn = sw ? sw.on !== false : true;
   const Switch = {
     enabled: () => swOn,
@@ -42,6 +43,10 @@ function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files 
     uni: {
       getStorageSync: (k) => storage[k],
       setStorageSync: (k, v) => { storage[k] = v; },
+      showModal(o) {
+        log.modals.push(o);
+        o.success({ confirm: answer === "confirm", cancel: answer === "cancel" });
+      },
       request(o) {
         log.requests.push(o.url);
         const r = typeof server === "function" ? server(o.url) : server;
@@ -145,18 +150,38 @@ function check(name, cond, info) {
   check("打开关于页：显示补丁版本号，已是最新时不多写", o.versionName === ME, o.versionName);
   check("正式版、测试版都问（带时间戳防缓存）", /^http:\/\/203\.0\.113\.10:8090\/abc-def\/latest\.json\?t=\d+$/.test(log.requests[0]) && /\/abc-def\/test\/latest\.json\?t=\d+$/.test(log.requests[1]), log.requests);
   upd.click(o);
-  check("点检查更新：已是最新", o.versionName === ME + " · 已是最新" && log.downloads.length === 0, o.versionName);
+  check("点检查更新：已是最新（不弹确认框）", o.versionName === ME + " · 已是最新" && log.downloads.length === 0 && log.modals.length === 0, o.versionName);
 }
 {
   const { upd, log, page } = setup({ server: both(rel("1.1.0", BUILD + 100), NOTFOUND), dl: { status: 200, size: 1000 } });
   const o = page();
   upd.mount(o);
-  check("打开关于页：有新版只提示（带下载大小），不下载", o.versionName === ME + " · 有新版 v1.1.0（1 KB）" && log.downloads.length === 0, o.versionName);
+  check("打开关于页：有新版只提示（带下载大小），不下载、不弹框", o.versionName === ME + " · 有新版 v1.1.0（1 KB）" && log.downloads.length === 0 && log.modals.length === 0, o.versionName);
   upd.click(o);
-  check("点检查更新：下载服务器上的 APK", log.downloads[0] && log.downloads[0].url === BASE + `zhgc-kebiao-${BUILD + 100}.apk` && log.downloads[0].opts.filename === "_doc/update/", log.downloads);
+  const m = log.modals[0] || {};
+  check("点检查更新：先弹确认框「发现新版本」，写版本号和大小", log.modals.length === 1 && m.title === "发现新版本" && m.content === "v1.1.0（1 KB），现在更新吗？" && m.confirmText === "更新" && m.cancelText === "取消", m);
+  check("点了「更新」：下载服务器上的 APK", log.downloads[0] && log.downloads[0].url === BASE + `zhgc-kebiao-${BUILD + 100}.apk` && log.downloads[0].opts.filename === "_doc/update/", log.downloads);
   check("下载进度写在版本行里", log.shown.some((t) => t.endsWith("· 下载中 50%")), log.shown);
   check("下载完交给系统安装", log.installs[0] === `_doc/update/zhgc-kebiao-${BUILD + 100}.apk`, log.installs);
   check("最后显示正在安装", o.versionName.endsWith("· 正在安装"), o.versionName);
+}
+
+{
+  const { upd, log, page } = setup({ server: both(pre("1.1.0", BUILD + 100), NOTFOUND), answer: "cancel" });
+  const o = page();
+  upd.mount(o);
+  upd.click(o);
+  check("确认框写「测试版」", (log.modals[0] || {}).content === "v1.1.0 测试版（1 KB），现在更新吗？", log.modals[0]);
+  check("点了「取消」：不下载，版本行还写着有新版", log.downloads.length === 0 && log.installs.length === 0 && o.versionName === ME + " · 有新版 v1.1.0 测试版（1 KB）", o.versionName);
+  upd.click(o);
+  check("取消以后再点检查更新：再问一次", log.modals.length === 2, log.modals.length);
+}
+{
+  const { upd, log, page } = setup({ server: { fail: true } });
+  const o = page();
+  upd.mount(o);
+  upd.click(o);
+  check("连不上服务器：不弹确认框", log.modals.length === 0);
 }
 
 // ---- 版本号怎么比 ----
