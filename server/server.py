@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""zhgc-kebiao 更新服务器（在 Docker 里跑，见 server/README.md）。
+"""zhgc-patch 更新服务器（在 Docker 里跑，见 server/README.md）。
 
 做两件事：
 1. 每隔 POLL_SECONDS 看一次 GitHub 仓库：main 分支（正式版）、test 分支（测试版）有新提交，
    就拉代码、用仓库里的 build.sh 打包签名，放到对外的目录里。
 2. 提供 HTTP（只在 PUBLIC_URL 的路径下面）：
      latest.json / test/latest.json      App「我的 → 关于 → 检查更新」读这两个，装编号大的那个
-     zhgc-kebiao-<编号>.apk               安装包
+     zhgc-patch-<编号>.apk               安装包
      patches/<旧版指纹前16位>-<编号>.zdelta 增量补丁：从旧版到这个版本（server/zdelta.py 生成，手机上 ZhgcDelta 还原）
      （首页）                             状态、安装包下载链接（第一次装用手机浏览器打开）
      check（POST）                        马上去看一次 GitHub
@@ -33,7 +33,7 @@ import zdelta
 
 DATA = os.environ.get("DATA_DIR", "/data")
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").strip()
-REPO_URL = os.environ.get("REPO_URL", "https://github.com/yijunjie07/zhgc-kebiao.git").strip()
+REPO_URL = os.environ.get("REPO_URL", "https://github.com/yijunjie07/zhgc-patch.git").strip()
 BRANCHES = {"stable": os.environ.get("STABLE_BRANCH", "main").strip(),
             "test": os.environ.get("TEST_BRANCH", "test").strip()}
 POLL = max(30, int(os.environ.get("POLL_SECONDS", "180")))
@@ -61,7 +61,7 @@ CHANNEL_NAME = {"stable": "正式版", "test": "测试版"}
 # 别的文件都算会影响 App，包括以后新加的：宁可多打一次，也不漏打。
 NOT_IN_APP_DIRS = ("docs/", "dev/", "server/", ".github/")
 NOT_IN_APP_FILES = ("LICENSE", ".gitignore", "local.conf.example")
-APK_RE = re.compile(r"zhgc-kebiao-\d+\.apk")
+APK_RE = re.compile(r"zhgc-(?:patch|kebiao)-\d+\.apk")  # zhgc-kebiao-* 是仓库改名（zhgc-kebiao → zhgc-patch）前打的
 PATCH_RE = re.compile(r"[0-9a-f]{16}-\d+\.zdelta")
 MAX_PATCH_SOURCES = 6  # 给最近几个旧安装包各做一个补丁
 
@@ -365,7 +365,9 @@ def build(ch, branch, sha, fp, done, base_file=None):
         if p.returncode != 0:
             raise RuntimeError("build.sh 失败：" + short_error(p.stdout))
         info_path = os.path.join(REPO, "dist", "latest.json")
-        apk = os.path.join(REPO, "dist", "zhgc-kebiao.apk")
+        # 改名前的代码（比如还没跟上的 test 分支）打出来叫 zhgc-kebiao.apk；两个都在就用刚打出来的那个
+        cands = [os.path.join(REPO, "dist", n) for n in ("zhgc-patch.apk", "zhgc-kebiao.apk")]
+        apk = max((x for x in cands if os.path.isfile(x)), key=os.path.getmtime, default=cands[0])
         if not os.path.isfile(info_path):
             raise RuntimeError("这个版本的代码还没有一键更新（build.sh 没生成 dist/latest.json），不发布")
         with open(info_path, encoding="utf-8") as f:
@@ -703,7 +705,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, "日志已经清掉了".encode("utf-8"), head=head)
             with open(path, "rb") as f:
                 return self.send(200, f.read(), "text/plain; charset=utf-8", head, {"Cache-Control": "no-store"})
-        m = re.fullmatch(r"(test/)?(latest\.json|zhgc-kebiao-\d+\.apk|patches/[0-9a-f]{16}-\d+\.zdelta)", rel)
+        m = re.fullmatch(r"(test/)?(latest\.json|zhgc-(?:patch|kebiao)-\d+\.apk|patches/[0-9a-f]{16}-\d+\.zdelta)", rel)
         if not m:
             return self.send(404, b"not found", head=head)
         path = os.path.join(WWW, rel)

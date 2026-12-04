@@ -38,25 +38,25 @@ TESTED_VERSION = "7.09.0202"  # 做补丁时用的 App 版本
 # 注入器：MyWebViewClient.onPageFinished 开头的 invoke-super 后面调 ZhgcInjector.inject(view, url)
 SMALI_ANCHOR = ("    invoke-super {p0, p1, p2}, Landroid/webkit/WebViewClient;"
                 "->onPageFinished(Landroid/webkit/WebView;Ljava/lang/String;)V\n")
-SMALI_CALL = ("\n    invoke-static {p1, p2}, Lcom/zhgc/kebiao/ZhgcInjector;"
+SMALI_CALL = ("\n    invoke-static {p1, p2}, Lcom/zhgc/patch/ZhgcInjector;"
               "->inject(Landroid/webkit/WebView;Ljava/lang/String;)V\n")
 OLD_SMALI_CALLS = ["\n    invoke-static {p1, p2}, Luts/sdk/modules/appWebview/SchedulePatch;"
                    "->inject(Landroid/webkit/WebView;Ljava/lang/String;)V\n"]
 # 网页选文件：MyWebChromeClient.onShowFileChooser 开头（注解后面）先问 ZhgcPicker.open，接管了就直接返回
 CHOOSER_METHOD = (".method public onShowFileChooser(Landroid/webkit/WebView;Landroid/webkit/ValueCallback;"
                   "Landroid/webkit/WebChromeClient$FileChooserParams;)Z\n")
-CHOOSER_CALL = ("\n    invoke-static {p1, p2, p3}, Lcom/zhgc/kebiao/ZhgcPicker;->open(Landroid/webkit/WebView;"
+CHOOSER_CALL = ("\n    invoke-static {p1, p2, p3}, Lcom/zhgc/patch/ZhgcPicker;->open(Landroid/webkit/WebView;"
                 "Landroid/webkit/ValueCallback;Landroid/webkit/WebChromeClient$FileChooserParams;)Z\n\n"
                 "    move-result v0\n\n    if-eqz v0, :zhgc_picker_orig\n\n    const/4 v0, 0x1\n\n    return v0\n\n"
                 "    :zhgc_picker_orig\n")
 # 网页组件注册 App 自己的 jsAndroid 接口那一句后面，再注册我们的 zhgcNative（系统触感）
 BRIDGE_ANCHOR = ("    invoke-virtual {v3, v1, v4}, Landroid/webkit/WebView;->addJavascriptInterface("
                  "Ljava/lang/Object;Ljava/lang/String;)V\n")
-BRIDGE_CALL = "\n    invoke-static {v3}, Lcom/zhgc/kebiao/ZhgcBridge;->attach(Landroid/webkit/WebView;)V\n"
+BRIDGE_CALL = "\n    invoke-static {v3}, Lcom/zhgc/patch/ZhgcBridge;->attach(Landroid/webkit/WebView;)V\n"
 # 相册多选的中转页面，登记在 AndroidManifest.xml 的 </application> 前面
 PICK_ACTIVITY = ('    <activity android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|'
                  'smallestScreenSize|uiMode" android:excludeFromRecents="true" android:exported="false" '
-                 'android:name="com.zhgc.kebiao.ZhgcPickActivity" '
+                 'android:name="com.zhgc.patch.ZhgcPickActivity" '
                  'android:theme="@android:style/Theme.Translucent.NoTitleBar"/>\n')
 PAGES_ASSET = os.path.join("assets", "zhgc", "pages.js")
 
@@ -192,7 +192,7 @@ def patch_smali(root):
     if text.count(SMALI_ANCHOR) != 1:
         fail(f"MyWebViewClient.smali 里 onPageFinished 的 invoke-super 出现 {text.count(SMALI_ANCHOR)} 次（应该 1 次）")
     write(client, text.replace(SMALI_ANCHOR, SMALI_ANCHOR + SMALI_CALL))
-    print(f"  ✓ {os.path.basename(smali_root)}/com/zhgc/kebiao/（{n} 个类），"
+    print(f"  ✓ {os.path.basename(smali_root)}/com/zhgc/patch/（{n} 个类），"
           f"{os.path.relpath(client, root)} 的 onPageFinished 调 ZhgcInjector.inject")
 
     # 网页选文件：多选图片时打开系统相册（ZhgcPicker）

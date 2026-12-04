@@ -62,7 +62,7 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 
 - **补丁功能**：一键打开 / 关闭**所有功能补丁**。关掉以后注入器不注入网页（课表页是学校原来的样子），功能的 `webpage_title` 代码也不干活（不向校历要周次）。下次打开网页生效。
   - 补丁版本、检查更新、设置页本身不归它管：关掉了照样能更新，也能再打开。
-  - 状态存在 SharedPreferences `zhgc_patch` 的 `enabled`（默认 `true`，读不到也当打开），Java 类 `com.zhgc.kebiao.ZhgcSwitch`（`patch/core/java/ZhgcSwitch.java`）：注入器 `ZhgcInjector` 一开头调 `ZhgcSwitch.enabled(WebView)`；功能的 `webpage_title` 代码（课表的 `app_week.js`）、`about.js` 用 `plus.android.importClass("com.zhgc.kebiao.ZhgcSwitch")` 调 `enabled(Context)` / `set(Context, boolean)`（Context 用 `plus.android.runtimeMainActivity()`），出错都当开着。
+  - 状态存在 SharedPreferences `zhgc_patch` 的 `enabled`（默认 `true`，读不到也当打开），Java 类 `com.zhgc.patch.ZhgcSwitch`（`patch/core/java/ZhgcSwitch.java`）：注入器 `ZhgcInjector` 一开头调 `ZhgcSwitch.enabled(WebView)`；功能的 `webpage_title` 代码（课表的 `app_week.js`）、`about.js` 用 `plus.android.importClass("com.zhgc.patch.ZhgcSwitch")` 调 `enabled(Context)` / `set(Context, boolean)`（Context 用 `plus.android.runtimeMainActivity()`），出错都当开着。
   - **以后加新的功能补丁，开始干活前都要先看这个开关**（注入器已经替网页脚本看过了）。
 - **接收测试版**：打开以后检查更新也看测试版（`test/latest.json`），默认关。只有 `about.js` 用，存在 App 自己的存储 `uni.setStorageSync("zhgc_patch_beta", true)`。
 - **网页调试**（开发者用，藏着）：设置页最下面一行小字是补丁版本号，连点 7 次（每下间隔不超过 1.5 秒）多出这一行，以后一直显示（`zhgc_patch_dev_shown`）。打开后 App 里的网页可以在电脑上查看（见「调试」），默认关。
@@ -96,7 +96,7 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 - **增量更新**：
   - 服务器（`server/zdelta.py`）发布新版时，给 `www/`、`www/test/` 里留着的最近 6 个旧安装包各做一个补丁 `patches/<旧包 SHA-256 前 16 位>-<编号>.zdelta`，生成完自己还原一遍核对，写进 `latest.json` 的 `patches`（旧包 SHA-256 → 文件、大小）。
   - 格式 ZDLT1（APK 是 zip，按文件比）：一样的文件写成「从旧包复制」，变了的文件、签名块、目录写成新内容（zlib）。详细见 `patch/core/java/ZhgcDelta.java` 开头。
-  - 手机上：`plus.android.importClass("com.zhgc.kebiao.ZhgcDelta")`，`runtimeMainActivity().getPackageCodePath()` 拿到已装的 APK，后台算 SHA-256（`hashAsync` / `selfSha`），有对应补丁就下补丁，`applyAsync` 后台还原到 `_doc/update/zhgc-kebiao-<编号>.apk`，`status()` 是 `ok` 才安装。哪一步不行都改为下完整安装包。
+  - 手机上：`plus.android.importClass("com.zhgc.patch.ZhgcDelta")`，`runtimeMainActivity().getPackageCodePath()` 拿到已装的 APK，后台算 SHA-256（`hashAsync` / `selfSha`），有对应补丁就下补丁，`applyAsync` 后台还原到 `_doc/update/zhgc-patch-<编号>.apk`，`status()` 是 `ok` 才安装。哪一步不行都改为下完整安装包。
   - Java 类的源码是 `patch/core/java/ZhgcDelta.java`，改了要运行 `dev/make-smali.sh`（javac → d8 → apktool 反编译）重新生成 `patch/core/smali/`，一起提交。`apply.py` 把它放进 `MyWebViewClient` 所在的 smali 目录（classes3）。
   - 大小（5 Mbps）：只改课表页约 190 KB（0.3 秒）；改了 `about.js` / 课表的 `app_week.js` 约 1 MB；改了 smali 约 2.5 MB（classes3.dex 整个变）；完整包 37 MB（1 分钟）。apktool 每次打包都把当前时间写进文件头，所以 1000 多个文件头总是不一样，占了补丁里大约 50 KB。
 - 下载、安装用 App 自带的 `plus.downloader.createDownload(…, {filename:"_doc/update/"})` 和 `plus.runtime.install`，跟 App 自己的升级（`components/changeVersion.vue`）一样。App 有 `REQUEST_INSTALL_PACKAGES` 权限，`usesCleartextTraffic="true"`，所以服务器用 http 就行。

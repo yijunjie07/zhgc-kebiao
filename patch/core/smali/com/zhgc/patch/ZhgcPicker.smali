@@ -1,4 +1,4 @@
-.class public final Lcom/zhgc/kebiao/ZhgcPicker;
+.class public final Lcom/zhgc/patch/ZhgcPicker;
 .super Ljava/lang/Object;
 .source "ZhgcPicker.java"
 
@@ -30,12 +30,12 @@
     .locals 2
 
     .line 54
-    sget-object v0, Lcom/zhgc/kebiao/ZhgcPicker;->pending:Landroid/webkit/ValueCallback;
+    sget-object v0, Lcom/zhgc/patch/ZhgcPicker;->pending:Landroid/webkit/ValueCallback;
 
     const/4 v1, 0x0
 
     .line 55
-    sput-object v1, Lcom/zhgc/kebiao/ZhgcPicker;->pending:Landroid/webkit/ValueCallback;
+    sput-object v1, Lcom/zhgc/patch/ZhgcPicker;->pending:Landroid/webkit/ValueCallback;
 
     if-eqz v0, :cond_0
 
@@ -190,7 +190,7 @@
 
     move-result-object p2
 
-    invoke-static {p2}, Lcom/zhgc/kebiao/ZhgcPicker;->imagesOnly([Ljava/lang/String;)Z
+    invoke-static {p2}, Lcom/zhgc/patch/ZhgcPicker;->imagesOnly([Ljava/lang/String;)Z
 
     move-result p2
 
@@ -200,7 +200,7 @@
 
     .line 34
     :cond_1
-    invoke-static {p0}, Lcom/zhgc/kebiao/ZhgcSwitch;->enabled(Landroid/webkit/WebView;)Z
+    invoke-static {p0}, Lcom/zhgc/patch/ZhgcSwitch;->enabled(Landroid/webkit/WebView;)Z
 
     move-result p2
 
@@ -217,7 +217,7 @@
     .line 38
     new-instance p2, Landroid/content/Intent;
 
-    const-class v2, Lcom/zhgc/kebiao/ZhgcPickActivity;
+    const-class v2, Lcom/zhgc/patch/ZhgcPickActivity;
 
     invoke-direct {p2, p0, v2}, Landroid/content/Intent;-><init>(Landroid/content/Context;Ljava/lang/Class;)V
 
@@ -233,10 +233,10 @@
 
     .line 42
     :cond_3
-    invoke-static {v1}, Lcom/zhgc/kebiao/ZhgcPicker;->deliver([Landroid/net/Uri;)V
+    invoke-static {v1}, Lcom/zhgc/patch/ZhgcPicker;->deliver([Landroid/net/Uri;)V
 
     .line 43
-    sput-object p1, Lcom/zhgc/kebiao/ZhgcPicker;->pending:Landroid/webkit/ValueCallback;
+    sput-object p1, Lcom/zhgc/patch/ZhgcPicker;->pending:Landroid/webkit/ValueCallback;
 
     .line 44
     invoke-virtual {p0, p2}, Landroid/content/Context;->startActivity(Landroid/content/Intent;)V
@@ -251,7 +251,7 @@
 
     .line 47
     :catchall_0
-    sput-object v1, Lcom/zhgc/kebiao/ZhgcPicker;->pending:Landroid/webkit/ValueCallback;
+    sput-object v1, Lcom/zhgc/patch/ZhgcPicker;->pending:Landroid/webkit/ValueCallback;
 
     :cond_5
     :goto_1

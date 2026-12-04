@@ -1,4 +1,4 @@
-.class Lcom/zhgc/kebiao/ZhgcBridge$5;
+.class Lcom/zhgc/patch/ZhgcBridge$5;
 .super Ljava/lang/Object;
 .source "ZhgcBridge.java"
 
@@ -8,7 +8,7 @@
 
 # annotations
 .annotation system Ldalvik/annotation/EnclosingMethod;
-    value = Lcom/zhgc/kebiao/ZhgcBridge;->keyboard(Z)V
+    value = Lcom/zhgc/patch/ZhgcBridge;->keyboard(Z)V
 .end annotation
 
 .annotation system Ldalvik/annotation/InnerClass;
@@ -18,13 +18,13 @@
 
 
 # instance fields
-.field final synthetic this$0:Lcom/zhgc/kebiao/ZhgcBridge;
+.field final synthetic this$0:Lcom/zhgc/patch/ZhgcBridge;
 
 .field final synthetic val$show:Z
 
 
 # direct methods
-.method constructor <init>(Lcom/zhgc/kebiao/ZhgcBridge;Z)V
+.method constructor <init>(Lcom/zhgc/patch/ZhgcBridge;Z)V
     .locals 0
     .annotation system Ldalvik/annotation/MethodParameters;
         accessFlags = {
@@ -44,9 +44,9 @@
     .end annotation
 
     .line 164
-    iput-boolean p2, p0, Lcom/zhgc/kebiao/ZhgcBridge$5;->val$show:Z
+    iput-boolean p2, p0, Lcom/zhgc/patch/ZhgcBridge$5;->val$show:Z
 
-    iput-object p1, p0, Lcom/zhgc/kebiao/ZhgcBridge$5;->this$0:Lcom/zhgc/kebiao/ZhgcBridge;
+    iput-object p1, p0, Lcom/zhgc/patch/ZhgcBridge$5;->this$0:Lcom/zhgc/patch/ZhgcBridge;
 
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 
@@ -60,9 +60,9 @@
 
     .line 168
     :try_start_0
-    iget-object v0, p0, Lcom/zhgc/kebiao/ZhgcBridge$5;->this$0:Lcom/zhgc/kebiao/ZhgcBridge;
+    iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge$5;->this$0:Lcom/zhgc/patch/ZhgcBridge;
 
-    invoke-static {v0}, Lcom/zhgc/kebiao/ZhgcBridge;->access$400(Lcom/zhgc/kebiao/ZhgcBridge;)Landroid/webkit/WebView;
+    invoke-static {v0}, Lcom/zhgc/patch/ZhgcBridge;->access$400(Lcom/zhgc/patch/ZhgcBridge;)Landroid/webkit/WebView;
 
     move-result-object v0
 
@@ -84,12 +84,12 @@
 
     .line 172
     :cond_0
-    iget-boolean v1, p0, Lcom/zhgc/kebiao/ZhgcBridge$5;->val$show:Z
+    iget-boolean v1, p0, Lcom/zhgc/patch/ZhgcBridge$5;->val$show:Z
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
     .line 176
-    iget-object v2, p0, Lcom/zhgc/kebiao/ZhgcBridge$5;->this$0:Lcom/zhgc/kebiao/ZhgcBridge;
+    iget-object v2, p0, Lcom/zhgc/patch/ZhgcBridge$5;->this$0:Lcom/zhgc/patch/ZhgcBridge;
 
     const/4 v3, 0x0
 
@@ -97,16 +97,16 @@
 
     .line 173
     :try_start_1
-    invoke-static {v2}, Lcom/zhgc/kebiao/ZhgcBridge;->access$400(Lcom/zhgc/kebiao/ZhgcBridge;)Landroid/webkit/WebView;
+    invoke-static {v2}, Lcom/zhgc/patch/ZhgcBridge;->access$400(Lcom/zhgc/patch/ZhgcBridge;)Landroid/webkit/WebView;
 
     move-result-object v1
 
     invoke-virtual {v1}, Landroid/webkit/WebView;->requestFocus()Z
 
     .line 174
-    iget-object v1, p0, Lcom/zhgc/kebiao/ZhgcBridge$5;->this$0:Lcom/zhgc/kebiao/ZhgcBridge;
+    iget-object v1, p0, Lcom/zhgc/patch/ZhgcBridge$5;->this$0:Lcom/zhgc/patch/ZhgcBridge;
 
-    invoke-static {v1}, Lcom/zhgc/kebiao/ZhgcBridge;->access$400(Lcom/zhgc/kebiao/ZhgcBridge;)Landroid/webkit/WebView;
+    invoke-static {v1}, Lcom/zhgc/patch/ZhgcBridge;->access$400(Lcom/zhgc/patch/ZhgcBridge;)Landroid/webkit/WebView;
 
     move-result-object v1
 
@@ -116,7 +116,7 @@
 
     .line 176
     :cond_1
-    invoke-static {v2}, Lcom/zhgc/kebiao/ZhgcBridge;->access$400(Lcom/zhgc/kebiao/ZhgcBridge;)Landroid/webkit/WebView;
+    invoke-static {v2}, Lcom/zhgc/patch/ZhgcBridge;->access$400(Lcom/zhgc/patch/ZhgcBridge;)Landroid/webkit/WebView;
 
     move-result-object v1
 

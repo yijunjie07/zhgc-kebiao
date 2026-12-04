@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# patch/core/java/*.java → patch/core/smali/com/zhgc/kebiao/*.smali（apply.py 把它们放进 App）。
+# patch/core/java/*.java → patch/core/smali/com/zhgc/patch/*.smali（apply.py 把它们放进 App）。
 # 改了 patch/core/java/ 里的文件以后运行一次，把生成的 smali 一起提交。
 # 要 JDK（javac）、Android SDK（build-tools 里的 d8、platforms 里的 android.jar）、apktool。
 set -euo pipefail

@@ -15,7 +15,7 @@
     if (!String(i.data || "").includes("\u8BFE\u8868")) return;
     // 补丁开关关着（我的 → 关于 → 补丁功能）：课表页是学校原来的样子，不用要周次
     try {
-      var _sw = plus.android.importClass("com.zhgc.kebiao.ZhgcSwitch");
+      var _sw = plus.android.importClass("com.zhgc.patch.ZhgcSwitch");
       if (_sw && !_sw.enabled(plus.android.runtimeMainActivity())) return;
     } catch (_e) {}
 

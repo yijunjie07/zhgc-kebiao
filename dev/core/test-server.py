@@ -119,11 +119,14 @@ def fake_build(ch, branch, sha, fp, done, base_file=None):
     sv.chan(ch).update(done, commit=sha, fp=fp, error="", note="")
 
 
+check("安装包名字：新的 zhgc-patch-*、仓库改名前的 zhgc-kebiao-* 都认（旧版照样做增量补丁、给手机下载）",
+      bool(sv.APK_RE.fullmatch("zhgc-patch-20261204120000.apk") and sv.APK_RE.fullmatch("zhgc-kebiao-20261204120000.apk"))
+      and not sv.APK_RE.fullmatch("other-1.apk"))
 sv.build = fake_build
 sv.state["channels"] = {}
 os.makedirs(sv.WWW, exist_ok=True)
 with open(os.path.join(sv.WWW, "latest.json"), "w") as f:
-    f.write('{"build": 1, "apk": "zhgc-kebiao-1.apk"}')  # 正式版已经发布过一个
+    f.write('{"build": 1, "apk": "zhgc-patch-1.apk"}')  # 正式版已经发布过一个
 s1 = "b" * 40
 HEADS["main"] = s1
 FILES["main"] = "100644 1111 0\tpatch/features/schedule/page.js\n"
@@ -201,7 +204,7 @@ def fake_build2(ch, branch, sha, fp, done, base_file=None):
     d = sv.www_dir(ch)
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, "latest.json"), "w") as f:
-        json.dump({"build": len(built), "apk": "zhgc-kebiao-1.apk"}, f)
+        json.dump({"build": len(built), "apk": "zhgc-patch-1.apk"}, f)
     c.update(done, commit=sha, fp=fp, error="", note="")
 
 

@@ -103,7 +103,7 @@ try:
     mf = read(os.path.join(root, "AndroidManifest.xml"))
     check("AndroidManifest.xml 登记了相册多选的 ZhgcPickActivity 一次（不导出）",
           mf.count(ap.PICK_ACTIVITY) == 1 and 'android:exported="false"' in ap.PICK_ACTIVITY and mf.index(ap.PICK_ACTIVITY) < mf.index("</application>"))
-    inj = read(os.path.join(smali_root, "com", "zhgc", "kebiao", "ZhgcInjector.smali"))
+    inj = read(os.path.join(smali_root, "com", "zhgc", "patch", "ZhgcInjector.smali"))
     check("注入器读的就是 pages.js", f'"{ap.PAGES_ASSET.replace(os.sep, "/").replace("assets/", "", 1)}"' in inj)
 
     web = os.path.join(www, "packagesWebpage", "webPage", "webPage.js")
