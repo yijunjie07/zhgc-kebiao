@@ -1,14 +1,14 @@
-// 测 patch/app_update.js（一键更新：「我的 → 关于」页的版本行 + 检查更新），用假的 uni / plus 跑。
-// 用法：node dev/test-app-update.mjs
+// 测 patch/core/about.js（「我的 → 关于」页：补丁版本、检查更新、增量更新、补丁开关），用假的 uni / plus 跑。
+// 用法：node dev/core/test-about.mjs
 import fs from "node:fs";
 import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const BASE = "http://203.0.113.10:8090/abc-def/";
 const BUILD = 20261204103000; // 手机上装的这个包的打包编号
-const SRC = fs.readFileSync(path.join(ROOT, "patch/app_update.js"), "utf8");
+const SRC = fs.readFileSync(path.join(ROOT, "patch/core/about.js"), "utf8");
 
 // mine: 手机上装的包 {semver, pre}；server: latest.json / test/latest.json 的返回（函数可以按地址分开）
 // dl: 下载结果 {status, size, hold: 不回调（还在下载）}，写成函数可以按地址分开；install: "ok" | "fail"

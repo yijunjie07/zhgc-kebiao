@@ -3,19 +3,24 @@
 
 用法：python3 patch/apply.py build/apktool_out
 
-做这几件事（重复执行没关系，已经打过的会先去掉再重打）：
-  1. assets/schedule_beautify.js        课表页面（复制 patch/schedule_beautify.js）
-  2. smali*/.../SchedulePatch.smali     注入器；并在 MyWebViewClient.onPageFinished 里调用它；
-                                        patch/smali/ 里我们的 Java 类（补丁开关 ZhgcSwitch、增量更新 ZhgcDelta）
-  3. packagesWebpage/webPage/webPage.js 网页标题事件后面插 patch/webpage_week.js（向校历要本周）
-  4. app-service.js                     一键更新（只在设置了环境变量 UPDATE_URL 时）：
-                                        最前面插 patch/app_update.js，「关于」页的版本行和「检查更新」接上它；
-                                        「检查更新」下面加一行「补丁功能」开关；
-                                        这次打包的地址、版本号、打包编号写在 www/zhgc-patch.json（app-service.js 不用每次都变）
-                                        （PATCH_SEMVER / PATCH_PRE / PATCH_BUILD / PATCH_VER：版本号、是不是测试版、
-                                         打包编号、显示用的版本，build.sh 会设置）
+补丁分两部分（见 docs/NOTES.md「整体结构」）：
 
-找不到插入位置（一般是 App 更新了）就报错退出，见 docs/NOTES.md「App 更新以后」。
+  核心 patch/core/：跟具体功能无关
+    smali         我们的 Java 类（patch/core/smali/，由 dev/make-smali.sh 从 patch/core/java/ 生成）：
+                  注入器 ZhgcInjector、补丁开关 ZhgcSwitch、增量更新 ZhgcDelta；
+                  在 MyWebViewClient.onPageFinished 里调用 ZhgcInjector.inject
+    关于页         只在设置了 UPDATE_URL 时：app-service.js 最前面插 patch/core/about.js，「我的 → 关于」页
+                  接上补丁版本、检查更新、「补丁功能」开关；这次打包的地址、版本号、打包编号写在 www/zhgc-patch.json
+                  （PATCH_SEMVER / PATCH_PRE / PATCH_BUILD / PATCH_VER，build.sh 会设置）
+
+  功能 patch/features/<功能>/：每个目录一个 feature.json
+    page          网页脚本。所有功能的合成 assets/zhgc/pages.js（各包一层 try，一个出错不影响别的），
+                  注入器注进 App 打开的每个网页，脚本自己判断是不是自己的页面
+    webpage_title App 网页页（packagesWebpage/webPage/webPage.js）标题事件处理后面插的代码，
+                  能用那里压缩后的变量（见 docs/NOTES.md「怎么加一个功能」）
+
+重复执行没关系（已经打过的会先去掉再重打）。找不到插入位置（一般是 App 更新了）就报错退出，
+见 docs/NOTES.md「App 更新以后」。
 """
 import glob
 import json
@@ -25,16 +30,23 @@ import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+CORE = os.path.join(HERE, "core")
+FEATURES = os.path.join(HERE, "features")
 TESTED_VERSION = "7.09.0202"  # 做补丁时用的 App 版本
 
+# 注入器：MyWebViewClient.onPageFinished 开头的 invoke-super 后面调 ZhgcInjector.inject(view, url)
 SMALI_ANCHOR = ("    invoke-super {p0, p1, p2}, Landroid/webkit/WebViewClient;"
                 "->onPageFinished(Landroid/webkit/WebView;Ljava/lang/String;)V\n")
-SMALI_CALL = ("\n    invoke-static {p1, p2}, Luts/sdk/modules/appWebview/SchedulePatch;"
+SMALI_CALL = ("\n    invoke-static {p1, p2}, Lcom/zhgc/kebiao/ZhgcInjector;"
               "->inject(Landroid/webkit/WebView;Ljava/lang/String;)V\n")
+OLD_SMALI_CALLS = ["\n    invoke-static {p1, p2}, Luts/sdk/modules/appWebview/SchedulePatch;"
+                   "->inject(Landroid/webkit/WebView;Ljava/lang/String;)V\n"]
+PAGES_ASSET = os.path.join("assets", "zhgc", "pages.js")
 
+# App 网页页的标题事件：功能的 webpage_title 代码插在这后面
 WEB_ANCHOR = 'i.name==="title"&&(uni.setNavigationBarTitle({title:i.data}),this.title=i.data'
-WEB_START = "/*YHKJ-WEEK-START*/"
-WEB_END = "/*YHKJ-WEEK-END*/"
+WEB_MARKERS = [("/*ZHGC-WEBPAGE-TITLE-START*/", "/*ZHGC-WEBPAGE-TITLE-END*/"),
+               ("/*YHKJ-WEEK-START*/", "/*YHKJ-WEEK-END*/")]  # 第一个是现在用的，后面是以前的
 
 # 「我的 → 关于」页（packagesMy/my/aboutApp）：点「检查更新」、打开页面时设置版本号
 ABOUT_CLICK = 'showModal:()=>{n.value.open("about")}'
@@ -48,8 +60,8 @@ ABOUT_ROW_NEW = (ABOUT_ROW + ',e.createElementVNode("view",{class:"flex flex-sb 
                  '[e.createElementVNode("view",{class:"aboutApp-custom-box-font"},"补丁功能"),'
                  'e.createElementVNode("switch",{checked:o.zhgcOn!==!1,style:{transform:"scale(0.7)"},'
                  'onChange:x=>{typeof __YHKJ_UPD__!=="undefined"&&__YHKJ_UPD__.toggle(o,x.detail.value)}},null,40,["checked","onChange"])])')
-UPD_START = "/*YHKJ-UPD-START*/"
-UPD_END = "/*YHKJ-UPD-END*/\n"
+ABOUT_MARKERS = [("/*ZHGC-ABOUT-START*/", "/*ZHGC-ABOUT-END*/\n"),
+                 ("/*YHKJ-UPD-START*/", "/*YHKJ-UPD-END*/\n")]
 
 
 def fail(msg):
@@ -66,72 +78,133 @@ def write(path, text):
         f.write(text)
 
 
+def one(pattern, what):
+    hits = glob.glob(pattern)
+    if len(hits) != 1:
+        fail(f"找到 {len(hits)} 个 {what}（应该正好 1 个）")
+    return hits[0]
+
+
+def strip_blocks(text, markers):
+    for start, end in markers:
+        text = re.sub(re.escape(start) + r".*?" + re.escape(end), "", text, flags=re.S)
+    return text
+
+
 def check_version(root):
-    yml = read(os.path.join(root, "apktool.yml"))
-    m = re.search(r"versionName:\s*'?([\w.]+)", yml)
+    m = re.search(r"versionName:\s*'?([\w.]+)", read(os.path.join(root, "apktool.yml")))
     ver = m.group(1) if m else "?"
     if ver != TESTED_VERSION:
         print(f"注意：这个 APK 是 {ver}，补丁是按 {TESTED_VERSION} 做的。下面哪一步报错，就按 docs/NOTES.md 更新插入位置。")
     return ver
 
 
-def patch_assets(root):
-    dst = os.path.join(root, "assets", "schedule_beautify.js")
-    shutil.copyfile(os.path.join(HERE, "schedule_beautify.js"), dst)
-    print("  ✓ assets/schedule_beautify.js")
+def load_features():
+    """patch/features/<功能>/feature.json：{"name": 名字, "page": 网页脚本（可选）, "webpage_title": 标题事件代码（可选）}"""
+    feats = []
+    for d in sorted(os.listdir(FEATURES)):
+        path = os.path.join(FEATURES, d, "feature.json")
+        if not os.path.isfile(path):
+            continue
+        try:
+            f = json.loads(read(path))
+        except ValueError as e:
+            fail(f"features/{d}/feature.json 不是合法的 JSON：{e}")
+        unknown = set(f) - {"name", "page", "webpage_title"}
+        if unknown or not isinstance(f.get("name"), str):
+            fail(f"features/{d}/feature.json 要有 name，只认 name / page / webpage_title（多了 {sorted(unknown)}）")
+        for k in ("page", "webpage_title"):
+            if k in f and not os.path.isfile(os.path.join(FEATURES, d, f[k])):
+                fail(f"features/{d}/feature.json 里的 {k} 文件 {f[k]} 不存在")
+        f["dir"] = d
+        feats.append(f)
+    if not feats:
+        fail("patch/features/ 里一个功能都没有")
+    return feats
+
+
+def patch_pages(root, feats):
+    """所有功能的网页脚本合成 assets/zhgc/pages.js。"""
+    parts = ["/* 智慧重工程补丁：功能补丁的网页脚本，patch/apply.py 生成。注入器 ZhgcInjector 注进 App 打开的每个网页，"
+             "每个脚本自己判断是不是自己的页面；各包一层 try，一个出错不影响别的。 */"]
+    names = []
+    for f in feats:
+        if "page" in f:
+            src = read(os.path.join(FEATURES, f["dir"], f["page"])).rstrip()
+            parts.append(f"/* ---- {f['name']}：patch/features/{f['dir']}/{f['page']} ---- */\ntry {{\n{src}\n}} catch (e) {{}}")
+            names.append(f["name"])
+    dst = os.path.join(root, PAGES_ASSET)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    write(dst, "\n".join(parts) + "\n")
+    old = os.path.join(root, "assets", "schedule_beautify.js")  # 以前的位置
+    if os.path.exists(old):
+        os.remove(old)
+    print(f"  ✓ {PAGES_ASSET}（{'、'.join(names) or '没有'}）")
 
 
 def patch_smali(root):
-    hits = glob.glob(os.path.join(root, "smali*", "uts", "sdk", "modules", "appWebview", "MyWebViewClient.smali"))
-    if len(hits) != 1:
-        fail(f"找到 {len(hits)} 个 MyWebViewClient.smali（应该正好 1 个）")
-    client = hits[0]
-    shutil.copyfile(os.path.join(HERE, "SchedulePatch.smali"), os.path.join(os.path.dirname(client), "SchedulePatch.smali"))
+    """我们的 Java 类放进 MyWebViewClient 所在的 smali 目录（classes3，离 dex 上限还远），onPageFinished 里调注入器。"""
+    client = one(os.path.join(root, "smali*", "uts", "sdk", "modules", "appWebview", "MyWebViewClient.smali"),
+                 "MyWebViewClient.smali")
+    smali_root = os.path.join(root, os.path.relpath(client, root).split(os.sep)[0])
+    src = os.path.join(CORE, "smali")
+    n = 0
+    for dirpath, _, files in os.walk(src):
+        for name in files:
+            if name.endswith(".smali"):
+                dst = os.path.join(smali_root, os.path.relpath(os.path.join(dirpath, name), src))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copyfile(os.path.join(dirpath, name), dst)
+                n += 1
+    if n == 0:
+        fail("patch/core/smali/ 里没有 smali（先运行 dev/make-smali.sh）")
+    old = os.path.join(os.path.dirname(client), "SchedulePatch.smali")  # 以前的注入器
+    if os.path.exists(old):
+        os.remove(old)
     text = read(client).replace(SMALI_CALL, "")
+    for call in OLD_SMALI_CALLS:
+        text = text.replace(call, "")
     if text.count(SMALI_ANCHOR) != 1:
         fail(f"MyWebViewClient.smali 里 onPageFinished 的 invoke-super 出现 {text.count(SMALI_ANCHOR)} 次（应该 1 次）")
     write(client, text.replace(SMALI_ANCHOR, SMALI_ANCHOR + SMALI_CALL))
-    print("  ✓ " + os.path.relpath(client, root) + "（onPageFinished 调用 SchedulePatch.inject）")
-    copy_java_smali(os.path.join(root, os.path.relpath(client, root).split(os.sep)[0]))
+    print(f"  ✓ {os.path.basename(smali_root)}/com/zhgc/kebiao/（{n} 个类），"
+          f"{os.path.relpath(client, root)} 的 onPageFinished 调 ZhgcInjector.inject")
 
 
-def load_week_snippet():
-    # 去掉整行 // 注释；其余原样保留（换行在 JS 表达式里没问题）
-    lines = [ln.rstrip() for ln in read(os.path.join(HERE, "webpage_week.js")).splitlines()]
-    body = "\n".join(ln for ln in lines if ln.strip() and not ln.lstrip().startswith("//"))
-    return WEB_START + "," + body + WEB_END
+def webpage_title_snippet(f):
+    # 去掉整行 // 注释；其余原样保留（插在压缩代码的逗号表达式中间，换行没问题）
+    lines = [ln.rstrip() for ln in read(os.path.join(FEATURES, f["dir"], f["webpage_title"])).splitlines()]
+    return "\n".join(ln for ln in lines if ln.strip() and not ln.lstrip().startswith("//"))
 
 
-def patch_webpage(root):
-    hits = glob.glob(os.path.join(root, "assets", "apps", "*", "www", "packagesWebpage", "webPage", "webPage.js"))
-    if len(hits) != 1:
-        fail(f"找到 {len(hits)} 个 webPage.js（应该正好 1 个）")
-    path = hits[0]
-    text = read(path)
-    text = re.sub(re.escape(WEB_START) + r".*?" + re.escape(WEB_END), "", text, flags=re.S)
-    if text.count(WEB_ANCHOR) != 1:
-        fail(f"webPage.js 里标题事件处理出现 {text.count(WEB_ANCHOR)} 次（应该 1 次）")
-    write(path, text.replace(WEB_ANCHOR, WEB_ANCHOR + load_week_snippet()))
-    print("  ✓ " + os.path.relpath(path, root) + "（标题事件后向校历要本周）")
+def patch_webpage(root, feats):
+    """功能的 webpage_title 代码插在 App 网页页的标题事件处理后面（逗号表达式里，一段接一段）。"""
+    path = one(os.path.join(root, "assets", "apps", "*", "www", "packagesWebpage", "webPage", "webPage.js"), "webPage.js")
+    text = strip_blocks(read(path), WEB_MARKERS)
+    users = [f for f in feats if "webpage_title" in f]
+    if users:
+        if text.count(WEB_ANCHOR) != 1:
+            fail(f"webPage.js 里标题事件处理出现 {text.count(WEB_ANCHOR)} 次（应该 1 次）")
+        start, end = WEB_MARKERS[0]
+        block = start + "," + ",".join(webpage_title_snippet(f) for f in users) + end
+        text = text.replace(WEB_ANCHOR, WEB_ANCHOR + block)
+    write(path, text)
+    print(f"  ✓ {os.path.relpath(path, root)}（标题事件：{'、'.join(f['name'] for f in users) or '没有'}）")
 
 
-def patch_app_update(root):
-    hits = glob.glob(os.path.join(root, "assets", "apps", "*", "www", "app-service.js"))
-    if len(hits) != 1:
-        fail(f"找到 {len(hits)} 个 app-service.js（应该正好 1 个）")
-    path = hits[0]
-    text = read(path)
-    # 先去掉以前打过的
-    text = re.sub(re.escape(UPD_START) + r".*?" + re.escape(UPD_END), "", text, flags=re.S)
+def patch_about(root):
+    """「我的 → 关于」页：补丁版本、检查更新、补丁开关（只在设置了 UPDATE_URL 时）。"""
+    path = one(os.path.join(root, "assets", "apps", "*", "www", "app-service.js"), "app-service.js")
+    text = strip_blocks(read(path), ABOUT_MARKERS)
     text = text.replace(ABOUT_CLICK_NEW, ABOUT_CLICK).replace(ABOUT_MOUNT_NEW, ABOUT_MOUNT).replace(ABOUT_ROW_NEW, ABOUT_ROW)
-
-    url = os.environ.get("UPDATE_URL", "").strip()
     info_json = os.path.join(os.path.dirname(path), "zhgc-patch.json")
     if os.path.exists(info_json):
         os.remove(info_json)
+
+    url = os.environ.get("UPDATE_URL", "").strip()
     if not url:
         write(path, text)
-        print("  - 没设置 UPDATE_URL，不加一键更新（见 local.conf.example）")
+        print("  - 没设置 UPDATE_URL，不加关于页的补丁版本、检查更新、补丁开关（见 local.conf.example）")
         return
     if not url.endswith("/"):
         url += "/"
@@ -139,41 +212,22 @@ def patch_app_update(root):
         fail(f"UPDATE_URL 不对：{url}（要像 http://1.2.3.4:8090/ 这样）")
     build = os.environ.get("PATCH_BUILD", "").strip()
     if not build.isdigit():
-        fail("没有 PATCH_BUILD（补丁编号，build.sh 会按打包时间设置）")
+        fail("没有 PATCH_BUILD（打包编号，build.sh 会按打包时间设置）")
     semver = os.environ.get("PATCH_SEMVER", "").strip()
     if not re.match(r"^\d+\.\d+\.\d+$", semver):
         fail(f"PATCH_SEMVER 不对：{semver!r}（版本号，build.sh 从 VERSION 读）")
-    pre = "1" if os.environ.get("PATCH_PRE", "").strip() == "1" else "0"
+    pre = os.environ.get("PATCH_PRE", "").strip() == "1"
     ver = os.environ.get("PATCH_VER", "").strip() or "v" + semver
     for anchor in (ABOUT_CLICK, ABOUT_MOUNT, ABOUT_ROW):
         if text.count(anchor) != 1:
             fail(f"app-service.js 里「关于」页的 {anchor} 出现 {text.count(anchor)} 次（应该 1 次）")
 
-    src = read(os.path.join(HERE, "app_update.js"))
-    write(os.path.join(os.path.dirname(path), "zhgc-patch.json"),
-          json.dumps({"url": url, "build": int(build), "semver": semver, "pre": pre == "1", "ver": ver},
-                     ensure_ascii=False) + "\n")
+    write(info_json, json.dumps({"url": url, "build": int(build), "semver": semver, "pre": pre, "ver": ver},
+                                ensure_ascii=False) + "\n")
     text = text.replace(ABOUT_CLICK, ABOUT_CLICK_NEW).replace(ABOUT_MOUNT, ABOUT_MOUNT_NEW).replace(ABOUT_ROW, ABOUT_ROW_NEW)
-    write(path, UPD_START + src.rstrip() + "\n" + UPD_END + text)
-    print("  ✓ " + os.path.relpath(path, root) + f"（一键更新 + 补丁开关：{url}，补丁 {ver}）")
-
-
-def copy_java_smali(smali_root):
-    """我们的 Java 类（patch/smali/，由 dev/make-smali.sh 从 patch/java/ 生成：补丁开关、增量更新），
-    放进注入器所在的那个 smali 目录（classes3，离 dex 上限还远）。注入器要用补丁开关，所以每次都放。"""
-    src = os.path.join(HERE, "smali")
-    n = 0
-    for dirpath, _, files in os.walk(src):
-        for f in files:
-            if f.endswith(".smali"):
-                rel = os.path.relpath(os.path.join(dirpath, f), src)
-                dst = os.path.join(smali_root, rel)
-                os.makedirs(os.path.dirname(dst), exist_ok=True)
-                shutil.copyfile(os.path.join(dirpath, f), dst)
-                n += 1
-    if n == 0:
-        fail("patch/smali/ 里没有 smali（先运行 dev/make-smali.sh）")
-    print(f"  ✓ {os.path.basename(smali_root)}/com/zhgc/kebiao/（补丁开关、增量更新，{n} 个类）")
+    start, end = ABOUT_MARKERS[0]
+    write(path, start + read(os.path.join(CORE, "about.js")).rstrip() + "\n" + end + text)
+    print(f"  ✓ {os.path.relpath(path, root)}（关于页：补丁 {ver}，检查更新 {url}，补丁开关）")
 
 
 def main():
@@ -181,11 +235,12 @@ def main():
         sys.exit("用法：python3 patch/apply.py <apktool 解包目录>")
     root = sys.argv[1]
     ver = check_version(root)
-    print(f"打补丁（App {ver}）：")
-    patch_assets(root)
+    feats = load_features()
+    print(f"打补丁（App {ver}，功能：{'、'.join(f['name'] for f in feats)}）：")
     patch_smali(root)
-    patch_webpage(root)
-    patch_app_update(root)
+    patch_pages(root, feats)
+    patch_webpage(root, feats)
+    patch_about(root)
 
 
 if __name__ == "__main__":

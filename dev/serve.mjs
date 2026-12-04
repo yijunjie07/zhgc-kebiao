@@ -1,5 +1,5 @@
 // 本地预览服务器（只听本机）：node dev/serve.mjs [端口]
-// 然后打开 http://127.0.0.1:<端口>/dev/preview.html
+// 然后打开 http://127.0.0.1:<端口>/dev/schedule/preview.html（课表）
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -22,4 +22,4 @@ http.createServer((req, res) => {
     res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-store" });
     fs.createReadStream(f).pipe(res);
   }, sleepMs);
-}).listen(PORT, "127.0.0.1", () => console.log(`预览：http://127.0.0.1:${PORT}/dev/preview.html`));
+}).listen(PORT, "127.0.0.1", () => console.log(`课表预览：http://127.0.0.1:${PORT}/dev/schedule/preview.html`));

@@ -1,24 +1,55 @@
 # 开发工具
 
-不用每次打包装手机。`mock.html` 是一个假的正方「学生课表查询」页：加载完以后注入 `../patch/schedule_beautify.js`，跟 App 里的流程一样。学年下拉框跟学校的一样，从 2030-2031 排到 2018-2019；查询用 POST，学年学期放在请求体里。课程数据是假的：`kb-2026-3.json`、`kb-2025-12.json` 有课，其他学期返回 `kb-empty.json`（空列表，页面上显示「尚无您的课表」）。
+```
+dev/
+  test-all.sh        全部测试：语法检查 + 下面每个目录里的 test-*（提交前跑一次）
+  serve.mjs          本地预览服务器
+  make-smali.sh      patch/core/java/ → patch/core/smali/
+  core/              核心的测试
+    test-about.mjs   patch/core/about.js：检查更新、版本号比较、增量更新、补丁开关、出错、清旧安装包
+    test-apply.py    patch/apply.py：拿 build/decoded 打补丁，检查每个插入点、语法、重复执行
+    test-delta.py    增量补丁：server/zdelta.py 生成/还原、ZhgcDelta.java 还原、patch/core/smali/ 是不是最新
+  schedule/          课表
+    mock.html        假的正方「学生课表查询」页 + kb-*.json 假数据
+    preview.html     手机大小的预览 + 场景按钮
+    shot.mjs         无头 Chrome 模拟手机：截图、自动操作
+    test-app-week.mjs  课表的 app_week.js：向校历要本周
+```
 
-需要 Node.js 22 以上（用到内置的 `WebSocket`）和 Google Chrome。
+需要 Node.js 22 以上（用到内置的 `WebSocket`）和 Google Chrome；`test-delta.py`、`make-smali.sh` 还要 JDK、Android SDK（build-tools、platforms）和 apktool。
 
-## 预览
+## 测试
 
 ```bash
-node dev/serve.mjs    # 打开 http://127.0.0.1:18765/dev/preview.html
+./dev/test-all.sh                                 # 全部
+python3 dev/core/test-delta.py 旧.apk 新.apk     # 再拿两个真的 APK 测增量补丁，打印补丁大小
+```
+
+以后加功能：测试放进 `dev/<功能>/test-*.mjs` 或 `test-*.py`，`test-all.sh` 会自动跑（见 [docs/NOTES.md](../docs/NOTES.md)「怎么加一个功能」）。
+
+改了 `patch/core/java/` 里的 Java（注入器、补丁开关、增量更新）以后运行 `./dev/make-smali.sh`，重新生成 `patch/core/smali/`，一起提交。
+
+更新服务器（`server/server.py`）不用 Docker 也能在本机跑，见 [server/README.md](../server/README.md) 最后一节。
+
+## 课表的模拟页
+
+不用每次打包装手机。`dev/schedule/mock.html` 是一个假的正方「学生课表查询」页：加载完以后注入 `patch/features/schedule/page.js`，跟 App 里的流程一样。学年下拉框跟学校的一样，从 2030-2031 排到 2018-2019；查询用 POST，学年学期放在请求体里。课程数据是假的：`kb-2026-3.json`、`kb-2025-12.json` 有课，其他学期返回 `kb-empty.json`（空列表，页面上显示「尚无您的课表」）。`kb-2025-12.json` 里的 `rqazcList` 格式是猜的（`{rq, zc, xqj}`），学校实际返回的是空列表。
+
+### 预览
+
+```bash
+node dev/serve.mjs    # 打开 http://127.0.0.1:18765/dev/schedule/preview.html
 ```
 
 手机大小（357×700）的课表 + 场景按钮。鼠标左右拖 = 换周，在课表顶部往下拖 = 下拉刷新，滚轮上下滚。
 
-## 截图、自动操作
+### 截图、自动操作
 
 用无头 Chrome 模拟手机（默认 357×700、触屏，`W=390 H=844` 可以改）：
 
 ```bash
-node dev/shot.mjs 'now=2026-12-03T14:20&app=14' /tmp/kb shot:main
-node dev/shot.mjs 'now=2026-12-03T14:20&app=14' /tmp/kb click:#ykb-wk-next text:next click:#ykb-wk-pick shot:picker
+node dev/schedule/shot.mjs 'now=2026-12-03T14:20&app=14' /tmp/kb shot:main
+node dev/schedule/shot.mjs 'now=2026-12-03T14:20&app=14' /tmp/kb click:#ykb-wk-next text:next click:#ykb-wk-pick shot:picker
 ```
 
 模拟页参数：
@@ -38,7 +69,7 @@ node dev/shot.mjs 'now=2026-12-03T14:20&app=14' /tmp/kb click:#ykb-wk-next text:
 | `prefs=<json>` / `oldprefs=<json>` | 预置新版 / 旧版（v3）设置 |
 | `mouse=1` | 鼠标拖动转成触摸事件（预览页会加） |
 
-`shot.mjs` 的步骤：
+`dev/schedule/shot.mjs` 的步骤：
 
 | 步骤 | 作用 |
 |---|---|
@@ -50,18 +81,3 @@ node dev/shot.mjs 'now=2026-12-03T14:20&app=14' /tmp/kb click:#ykb-wk-next text:
 | `mdrag:x0,y0,x1,y1` | 鼠标拖动（测 `mouse=1`） |
 | `scroll:像素` / `wait:毫秒` | 滚动课表 / 等待 |
 | `prefs` / `eval:js` | 打印设置 / 执行一段 JS |
-
-## 测试
-
-```bash
-node dev/test-webpage-week.mjs   # patch/webpage_week.js：地址、签名、各种返回、算周次
-node dev/test-app-update.mjs     # patch/app_update.js：检查、版本号比较、增量更新、补丁开关、出错、清旧安装包
-python3 dev/test-delta.py        # 增量补丁：server/zdelta.py 生成/还原，patch/java/ZhgcDelta.java 还原，patch/smali/ 是不是最新
-python3 dev/test-delta.py 旧.apk 新.apk   # 再拿两个真的 APK 测一遍，打印补丁大小
-```
-
-改了 `patch/java/` 里的 Java（补丁开关、增量更新）以后运行 `./dev/make-smali.sh`，重新生成 `patch/smali/`（要 JDK、Android SDK 的 build-tools 和 platforms、apktool），一起提交。
-
-更新服务器（`server/server.py`）不用 Docker 也能在本机跑，见 [server/README.md](../server/README.md) 最后一节。
-
-`kb-2025-12.json` 里的 `rqazcList` 格式是猜的（`{rq, zc, xqj}`），学校实际返回的是空列表。

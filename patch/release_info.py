@@ -3,7 +3,7 @@
 
 用法：python3 patch/release_info.py <APK> <输出 latest.json> <git 提交>
 环境变量：PATCH_SEMVER（版本号）、PATCH_PRE（1=测试版）、PATCH_BUILD（打包编号）、PATCH_VER（显示用）、UPDATE_URL
-手机看 semver、prerelease、build 决定新旧（见 patch/app_update.js），下载 apk；
+手机看 semver、prerelease、build 决定新旧（见 patch/core/about.js），下载 apk；
 server/server.py 发布前用 sha256、update_url 核对；其他是给人看的。
 """
 import hashlib
