@@ -27,8 +27,12 @@ const server = http.createServer((req, res) => {
     res.end("not found");
     return;
   }
-  res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-store" });
-  fs.createReadStream(f).pipe(res);
+  // ?sleep=毫秒：晚这么久才回（模拟教务慢）
+  const sleepMs = Math.min(Number(new URL(req.url, "http://x").searchParams.get("sleep") || 0), 30000);
+  setTimeout(() => {
+    res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-store" });
+    fs.createReadStream(f).pipe(res);
+  }, sleepMs);
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 
