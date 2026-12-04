@@ -1,6 +1,9 @@
 // 交作业：智慧学习（ijx.cqpue.edu.cn/integration_platform/studentApp.html，App 里打开的网页）的
 // 「提交作业结果」页（#/mobEditor）盖上我们自己的编辑页。样子参考 fluxdo（github.com/Lingyan000/fluxdo）的回复框：
-// 上面「× 标题 … 发送」，中间写正文，下面一张浮起来的工具卡片（常用按钮一排，点 ^ 展开全部，可以自定义常用的）。
+// 上面是 App 自己的标题栏（我们不再加一层），中间写正文，下面一张浮起来的工具卡片：作业名、编辑 / 光标菜单、发送，
+// 常用按钮一排，点 ^ 展开全部，可以自定义常用的。
+// 这个 App 弹键盘时是把整个窗口往上推（adjustPan），网页不变矮：我们的页面跟着 visualViewport（可见区域）走，
+// 卡片贴在键盘上面；窗口被推上去时网页顶上会钻到状态栏下面，所以键盘开着时正文上面多留一点空。
 // 功能照学校原来的编辑器（vue-html5-editor）：粗体、斜体、下划线、删除线、上下标、标题、引用、列表、对齐、
 // 文字颜色、字号、链接、表格、分隔线、清除格式、撤销恢复；图片从相册一次选多张，插在正文里，每张显示上传进度。
 //
@@ -14,11 +17,12 @@
   if (window.__ZHGC_HOMEWORK__) return;
 
   var MAX = 30; // 一次最多几张（跟 App 相册一次最多选的一样）
-  var BIG = 1.5 * 1024 * 1024; // 大于这个的照片先压缩（长边 2560，JPEG 85%）再传
   var QUICK_KEY = "zhgc_hw_quick"; // 自定义的常用按钮
   var DRAFT_KEY = "zhgc_hw_draft:"; // + 作业编号
-  var C = { primary: "#38608f", text: "#1a1c1e", sub: "#44474e", hint: "#8b8e96", bg: "#f8f9ff", card: "#f2f3fa",
-    line: "#e1e2ec", tile: "#e5e7ee", tileOn: "#d3e3fd", red: "#ba1a1a" };
+  var EO = "cubic-bezier(.33,1,.68,1)"; // easeOutCubic（fluxdo 的展开、弹出都用它，不带回弹）
+  var EIO = "cubic-bezier(.65,0,.35,1)"; // easeInOutCubic（收回去）
+  var C = { primary: "#38608f", text: "#1a1c1e", sub: "#44474e", hint: "#8b8e96", bg: "#ffffff", card: "#f3f4f8",
+    line: "#e4e6ec", tile: "#e6e8ee", tileOn: "#d3e3fd", red: "#ba1a1a" };
 
   // ---- 图标（自己画的线条图标，24×24） ----
   var P = {
@@ -66,7 +70,16 @@
     mright: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     mup: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     mdown: '<path d="M12 5v14M6 13l6 6 6-6"/>',
-    extend: '<rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="2 2.5"/><rect x="9" y="9" width="6" height="6" fill="currentColor"/>'
+    extend: '<rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="2 2.5"/><rect x="9" y="9" width="6" height="6" fill="currentColor"/>',
+    clearall: '<path d="M5 7h14M10 4h4M7 7l1 13h8l1-13"/><path d="M10.5 11v5M13.5 11v5"/>',
+    cloud: '<path d="M7 18.5a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 9.5a4.5 4.5 0 0 1-.5 9H7z"/><path d="M12 16v-6M9.5 12.5L12 10l2.5 2.5"/>',
+    shield: '<path d="M12 3.5l7 2.8v5.2c0 4.4-3 7.8-7 9-4-1.2-7-4.6-7-9V6.3z"/><rect x="9.3" y="11" width="5.4" height="4.4" rx="1"/><path d="M10.3 11V9.8a1.7 1.7 0 0 1 3.4 0V11"/>',
+    rotl: '<path d="M8 5L4.5 8.5 8 12"/><path d="M4.5 8.5H14a5.5 5.5 0 0 1 0 11h-3"/>',
+    rotr: '<path d="M16 5l3.5 3.5L16 12"/><path d="M19.5 8.5H10a5.5 5.5 0 0 0 0 11h3"/>',
+    reset: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/>',
+    prev: '<path d="M14.5 6l-6 6 6 6"/>',
+    next: '<path d="M9.5 6l6 6-6 6"/>',
+    original: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 9h16"/><path d="M9 13l-2 2 2 2"/><path d="M7 15h7"/>'
   };
   function ico(n, size) {
     return '<svg viewBox="0 0 24 24" width="' + (size || 24) + '" height="' + (size || 24) + '" fill="none" stroke="currentColor" stroke-width="1.8" ' +
@@ -101,7 +114,9 @@
     { id: "selall", lb: "全选", sec: "编辑", run: function () { selectAll(); } },
     { id: "copy", lb: "复制", sec: "编辑", cmd: "copy" },
     { id: "cut", lb: "剪切", sec: "编辑", cmd: "cut" },
-    { id: "paste", lb: "粘贴", sec: "编辑", run: function () { paste(); } }
+    { id: "paste", lb: "粘贴", sec: "编辑", run: function () { paste(); } },
+    { id: "clearall", lb: "清空", sec: "编辑", run: function () { selectAll(); exec("delete"); } },
+    { id: "original", lb: "学校原页面", sec: "编辑", run: function () { skipVm = vm; unmount(); } }
   ];
   var BY = {};
   TOOLS.forEach(function (t) { BY[t.id] = t; });
@@ -139,21 +154,37 @@
 
   var CSS =
     ":host{all:initial;position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;display:flex;flex-direction:column;background:" + C.bg + ";" +
-    "font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;color:" + C.text + ";-webkit-tap-highlight-color:transparent;text-align:left}" +
+    "font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;color:" + C.text + ";-webkit-tap-highlight-color:transparent;text-align:left;touch-action:manipulation}" +
     "*{box-sizing:border-box}" +
-    "button{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0;cursor:pointer}" +
+    "button{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;" +
+    "transition:transform .15s " + EO + ",background-color .15s,color .15s,opacity .15s}" +
+    // 按下就有反馈（缩一点、底色深一点），松手 150ms 弹回
+    "button.pressed{transform:scale(.9)}" +
+    ".ib.pressed,.mi.pressed,.g3 button.pressed,.acts button.pressed,.acts2 button.pressed,.foot .tb.pressed{background:rgba(56,96,143,.14)}" +
+    ".tile.pressed{transform:none}.tile .ic{transition:transform .15s " + EO + ",background-color .15s,color .15s}.tile.pressed .ic{transform:scale(.9);background:#d9dce5}" +
+    ".qs .ib.on.pressed{background:#bfd4f7}" +
+    "[data-act=cursor]{touch-action:none}" +
+    "@keyframes zfade{from{opacity:0;transform:translateY(10px)}}" +
+    "@keyframes zpop{from{opacity:0;transform:scale(.4)}}" +
+    "@keyframes zbg{from{background:rgba(0,0,0,0)}}" +
+    "@keyframes zbgout{to{background:rgba(0,0,0,0)}}" +
+    "@keyframes zdlg{from{opacity:0;transform:scale(.9)}}" +
+    "@keyframes zdlgout{to{opacity:0;transform:scale(.94)}}" +
+    "@keyframes zup{from{opacity:0;transform:translateY(28px)}}" +
+    "@keyframes zdown{to{opacity:0;transform:translateY(28px)}}" +
     ".ib{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;flex:none}" +
     ".ib:active,.tile:active .ic,.mi:active,.g3 button:active{background:rgba(56,96,143,.12)}" +
     ".ib:disabled{opacity:.38}" +
-    ".top{flex:none;display:flex;align-items:center;height:68px;padding:0 12px 0 6px;border-bottom:1px solid " + C.line + "}" +
-    ".top .x{color:" + C.primary + "}" +
-    ".ttl{flex:1;min-width:0;display:flex;align-items:center;gap:8px;margin-left:6px;font-size:19px;font-weight:500;white-space:nowrap;overflow:hidden}" +
-    ".ttl span{overflow:hidden;text-overflow:ellipsis}" +
-    ".ttl svg{flex:none;color:" + C.sub + "}" +
-    ".fab{flex:none;width:52px;height:52px;border-radius:26px;margin-left:6px;background:" + C.primary + ";color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.25)}" +
-    ".fab:disabled{background:#c4c6cf;box-shadow:none}" +
-    ".body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:18px 22px 8px}" +
-    ".ed{position:relative;min-height:100%;outline:0;font-size:17px;line-height:1.65;word-break:break-word;caret-color:" + C.primary + "}" +
+    ".send{flex:none;width:44px;height:44px;border-radius:22px;background:" + C.primary + ";color:#fff;display:flex;align-items:center;justify-content:center}" +
+    ".send:disabled{background:#c4c6cf}" +
+    ".send{position:relative;overflow:hidden}.send svg,.send .spin{transition:none}" +
+    ".send .spin{position:absolute;left:11px;top:11px;opacity:0}" +
+    ".send.fly svg{transform:translate(26px,-26px);opacity:0;transition:transform .26s cubic-bezier(.11,0,.5,0),opacity .17s linear .09s}" +
+    ".send.fly .spin{opacity:1;transition:opacity .09s linear .17s}" +
+    ".send.fly:disabled{background:" + C.primary + "}" +
+    ".body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px 22px 8px}" +
+    ":host([data-kb]) .body{padding-top:44px}" +
+    ".ed{position:relative;min-height:2em;outline:0;font-size:17px;line-height:1.65;word-break:break-word;caret-color:" + C.primary + "}" +
     ".ed.empty:before{content:attr(data-ph);position:absolute;left:0;top:0;color:" + C.hint + ";pointer-events:none}" +
     ".ed h3{font-size:20px;line-height:1.5;margin:10px 0 6px}" +
     ".ed blockquote{margin:8px 0;padding:2px 0 2px 12px;border-left:3px solid #c4c6cf;color:" + C.sub + "}" +
@@ -172,12 +203,11 @@
     ".zh-img .px:after{content:'\\00d7'}" +
     ".stat{flex:none;min-height:24px;padding:2px 24px 6px;text-align:right;font-size:14px;color:" + C.sub + "}" +
     ".stat.bad{color:" + C.red + "}" +
-    ".card{flex:none;position:relative;margin:0 12px 12px;margin-bottom:calc(12px + env(safe-area-inset-bottom));background:" + C.card + ";border:1px solid " + C.line + ";" +
+    ".card{flex:none;position:relative;margin:0 12px 4px;margin-bottom:calc(4px + env(safe-area-inset-bottom));background:" + C.card + ";border:1px solid " + C.line + ";" +
     "border-radius:26px;box-shadow:0 2px 10px rgba(0,0,0,.06);overflow:hidden}" +
     ".handle{width:36px;height:4px;border-radius:2px;background:#c4c6cf;margin:9px auto 3px}" +
-    ".ctx{display:flex;align-items:center;height:52px;padding:0 8px 0 18px;gap:12px}" +
+    ".ctx{display:flex;align-items:center;height:56px;padding:0 8px 0 18px;gap:10px}" +
     ".ctx .t{flex:1;min-width:0;font-size:15.5px;color:" + C.sub + ";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-    ".ctx svg.r{flex:none;color:" + C.sub + "}" +
     ".seg{flex:none;display:flex;align-items:center;background:" + C.tile + ";border-radius:16px;height:42px}" +
     ".seg .ib{width:46px;height:42px;border-radius:16px}" +
     ".seg i{width:1px;height:20px;background:#c4c6cf}" +
@@ -188,6 +218,10 @@
     ".qs .ib.on{background:" + C.tileOn + ";color:" + C.primary + "}" +
     ".vsep{flex:none;width:1px;height:24px;background:#c4c6cf;margin:0 4px}" +
     ".panel{display:none}" +
+    ".open .pbody{animation:zfade .22s " + EO + "}" +
+    ".card:not(.open) .ctx,.card:not(.open) .quick{animation:zfade .2s " + EO + "}" +
+    ".custom .badge{animation:zpop .15s " + EO + "}" +
+    ".zh-img{animation:zfade .2s " + EO + "}" +
     ".open .panel{display:block}.open .ctx,.open .quick,.open .sep0{display:none}" +
     ".pbody{max-height:52vh;overflow-y:auto;padding:4px 14px 10px}" +
     ".sec{font-size:14px;color:" + C.sub + ";margin:12px 6px 6px}" +
@@ -204,7 +238,10 @@
     ".foot .grow{flex:1}" +
     ".foot .dn{width:58px;height:42px;border-radius:16px;background:" + C.tileOn + ";color:" + C.primary + ";display:flex;align-items:center;justify-content:center}" +
     ".mask{position:absolute;left:0;top:0;right:0;bottom:0;z-index:9;display:none}" +
-    ".pop{position:absolute;z-index:10;display:none;background:#eceef6;border-radius:22px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:8px;max-width:calc(100% - 32px)}" +
+    ".pop{position:absolute;z-index:10;display:none;background:#eceef6;border-radius:22px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:8px;max-width:calc(100% - 32px);" +
+    "transform-origin:var(--ox,50%) var(--oy,100%);opacity:0;transform:scale(.55);transition:transform .22s " + EO + ",opacity .09s linear}" +
+    ".pop.in{opacity:1;transform:none}" +
+    ".pop.out{opacity:0;transform:scale(.55);transition:transform .16s " + EIO + ",opacity .16s linear}" +
     ".mi{display:flex;align-items:center;gap:16px;width:100%;height:50px;padding:0 18px 0 14px;font-size:16px;border-radius:14px;white-space:nowrap}" +
     ".mi.on{color:" + C.primary + ";background:" + C.tileOn + "}" +
     ".g3{display:grid;grid-template-columns:repeat(3,92px)}" +
@@ -222,6 +259,61 @@
     ".step{display:flex;align-items:center;gap:4px}" +
     ".step button{width:36px;height:36px;border-radius:18px;background:" + C.tile + ";font-size:20px}" +
     ".step span{width:28px;text-align:center;font-size:16px}" +
+    ".layer{position:absolute;left:0;top:0;right:0;bottom:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.32);animation:zbg .2s linear}" +
+    ".layer .dlg{animation:zdlg .24s " + EO + "}" +
+    ".layer.bye{animation:zbgout .16s linear forwards}.layer.bye .dlg{animation:zdlgout .16s " + EIO + " forwards}" +
+    ".dlg{width:calc(100% - 36px);max-width:440px;max-height:calc(100% - 28px);overflow-y:auto;background:#eceef4;border-radius:28px;padding:22px 20px 18px}" +
+    ".dlg h2{margin:0 0 14px;font-size:22px;font-weight:400;color:" + C.text + "}" +
+    ".pv{position:relative;height:34vh;min-height:150px;max-height:300px;border-radius:16px;background:#dde0e8;display:flex;align-items:center;justify-content:center;overflow:hidden}" +
+    ".pv img{max-width:100%;max-height:100%;object-fit:contain;display:block}" +
+    ".pv .nv{position:absolute;top:50%;margin-top:-18px;width:36px;height:36px;border-radius:18px;background:rgba(255,255,255,.85);color:" + C.text + ";display:flex;align-items:center;justify-content:center}" +
+    ".pv .nv.l{left:8px}.pv .nv.r{right:8px}" +
+    ".pv .pg{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.5);color:#fff;font-size:12.5px;line-height:20px;padding:0 10px;border-radius:10px}" +
+    ".pv .rm{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:15px;background:rgba(0,0,0,.5);color:#fff;font-size:19px;line-height:30px;text-align:center}" +
+    ".pv .ed2{position:absolute;top:8px;left:8px;background:" + C.primary + ";color:#fff;font-size:12px;line-height:22px;padding:0 9px;border-radius:11px}" +
+    ".qrow{display:flex;align-items:center;gap:12px;margin:20px 2px 4px;font-size:16px}" +
+    ".qrow input{flex:1;min-width:0;-webkit-appearance:none;appearance:none;height:36px;background:transparent;margin:0}" +
+    ".qrow input::-webkit-slider-runnable-track{height:14px;border-radius:7px;background:linear-gradient(to right," + C.primary + " var(--p),#d3e3fd var(--p))}" +
+    ".qrow input::-webkit-slider-thumb{-webkit-appearance:none;width:5px;height:34px;border-radius:3px;background:" + C.primary + ";margin-top:-10px;box-shadow:0 0 0 4px #eceef4}" +
+    ".qrow b{width:52px;text-align:right;font-size:17px}" +
+    ".szl{display:flex;align-items:center;gap:8px;font-size:14.5px;color:" + C.sub + ";margin:4px 2px 18px}" +
+    ".szl em{font-style:normal;color:" + C.primary + ";font-weight:600;white-space:nowrap}" +
+    ".two{display:flex;gap:12px}.two button{flex:1;height:52px;border-radius:26px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:16px}" +
+    ".two .t1{background:#d3e3fd;color:#0b1d36}.two .t2{border:1.5px solid #74777f;color:" + C.text + "}" +
+    ".acts2{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:22px}" +
+    ".acts2 button{height:48px;padding:0 22px;border-radius:24px;font-size:16px;color:" + C.primary + "}" +
+    ".acts2 .pri{background:" + C.primary + ";color:#fff;padding:0 30px}" +
+    ".full{position:absolute;left:0;top:0;right:0;bottom:0;z-index:30;background:#111;color:#fff;display:flex;flex-direction:column;animation:zup .24s " + EO + "}" +
+    ".full.bye{animation:zdown .18s " + EIO + " forwards}" +
+    ".full .hd{flex:none;display:flex;align-items:center;height:54px;padding:0 4px}" +
+    ".full .hd b{flex:1;text-align:center;font-weight:500;font-size:17px}" +
+    ".full .hd button{height:44px;padding:0 16px;font-size:16px;color:#fff}.full .hd .ok{color:#a6c8ff}" +
+    ".full .stage{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none}" +
+    ".full canvas{position:absolute;touch-action:none}" +
+    ".full .ft{flex:none;display:flex;align-items:center;justify-content:center;gap:10px;height:68px;padding:0 10px;padding-bottom:env(safe-area-inset-bottom)}" +
+    ".full .ft button{height:40px;padding:0 14px;border-radius:20px;color:#fff;font-size:15px;display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.12)}" +
+    ".full .ft button.on{background:#a6c8ff;color:#0b1d36}" +
+    ".full .ft button:disabled{opacity:.35}" +
+    ".crop{position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.55);pointer-events:none}" +
+    ".crop i{position:absolute;width:20px;height:20px;border:0 solid #fff}" +
+    ".crop .a{left:-4px;top:-4px;border-left-width:4px;border-top-width:4px}.crop .b{right:-4px;top:-4px;border-right-width:4px;border-top-width:4px}" +
+    ".crop .c{left:-4px;bottom:-4px;border-left-width:4px;border-bottom-width:4px}.crop .d{right:-4px;bottom:-4px;border-right-width:4px;border-bottom-width:4px}" +
+    ".queue{flex:none;margin:0 12px 8px;background:#fff;border:1px solid " + C.line + ";border-radius:24px;box-shadow:0 2px 10px rgba(0,0,0,.06);overflow:hidden;display:none}" +
+    ".queue.show{display:block;animation:zfade .22s " + EO + "}" +
+    ".queue.bye{animation:zdown .18s " + EIO + " forwards}" +
+    ".qh{display:flex;align-items:center;gap:14px;height:62px;padding:0 10px 0 12px}" +
+    ".qh .qi{width:42px;height:42px;border-radius:14px;background:" + C.tile + ";color:" + C.primary + ";display:flex;align-items:center;justify-content:center;flex:none}" +
+    ".qh b{flex:1;font-size:17px;font-weight:500}.qh span{font-size:15px;color:" + C.sub + "}" +
+    ".qh.bad b{color:" + C.red + "}" +
+    ".queue.min .qh svg.ch{transform:rotate(180deg)}" +
+    ".qls{max-height:24vh;overflow-y:auto;border-top:1px solid " + C.line + ";margin:0 12px}" +
+    ".queue.min .qls{display:none}" +
+    ".qr{display:flex;align-items:center;gap:12px;padding:10px 0}" +
+    ".qr img{width:48px;height:48px;border-radius:8px;object-fit:cover;flex:none;background:#eee}" +
+    ".qr .m{flex:1;min-width:0}.qr .n{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+    ".qr .s{font-size:13px;color:" + C.sub + ";margin-top:2px}.qr.bad .s{color:" + C.red + "}" +
+    ".qr .bar{height:4px;border-radius:2px;background:#d3e3fd;margin-top:6px;overflow:hidden}.qr .bar i{display:block;height:100%;width:0;background:" + C.primary + ";transition:width .2s}" +
+    ".qr .qx{flex:none;width:40px;height:40px;display:flex;align-items:center;justify-content:center;color:" + C.sub + "}" +
     ".spin{width:22px;height:22px;border:2.5px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:zs .8s linear infinite}" +
     "@keyframes zs{to{transform:rotate(360deg)}}";
 
@@ -280,20 +372,17 @@
     sr = root.attachShadow({ mode: "open" });
     sr.innerHTML =
       "<style>" + CSS + "</style>" +
-      '<div class="top">' +
-      '<button class="ib x" data-act="close" aria-label="关闭">' + ico("close", 26) + "</button>" +
-      '<div class="ttl">' + ico("reply", 22) + "<span>" + (vm.isSave ? "保存" : "提交") + esc(what) + "</span></div>" +
-      '<button class="ib" data-act="more" aria-label="更多">' + ico("more") + "</button>" +
-      '<button class="fab" data-act="send" aria-label="' + (vm.isSave ? "保存" : "提交") + '"></button>' +
-      "</div>" +
       '<div class="body"><div class="ed empty" contenteditable="true" data-ph="写点什么吧…"></div></div>' +
       '<div class="stat"></div>' +
+      '<div class="queue"><div class="qh"><span class="qi">' + ico("cloud", 24) + '</span><b></b><span class="qc"></span>' +
+      '<svg class="ch" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + P.up + "</svg></div>" +
+      '<div class="qls"></div></div>' +
       '<div class="card">' +
       '<div class="handle"></div>' +
-      '<div class="ctx">' + '<svg class="r" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + P.reply + "</svg>" +
-      '<span class="t">' + esc(a.tchTeachingActivityName || what) + "</span>" +
+      '<div class="ctx"><span class="t">' + esc(a.tchTeachingActivityName || what) + "</span>" +
       '<div class="seg"><button class="ib" data-act="editmenu" aria-label="编辑">' + ico("editmenu", 22) + "</button><i></i>" +
-      '<button class="ib" data-act="cursor" aria-label="光标">' + ico("cursor", 22) + "</button></div></div>" +
+      '<button class="ib" data-act="cursor" aria-label="光标">' + ico("cursor", 22) + "</button></div>" +
+      '<button class="send" data-act="send" aria-label="' + (vm.isSave ? "保存" : "提交") + '"></button></div>' +
       '<div class="sep sep0"></div>' +
       '<div class="quick"><div class="qs"></div><div class="vsep"></div><button class="ib" data-act="open" aria-label="全部工具">' + ico("up") + "</button></div>" +
       '<div class="panel"><div class="pbody"></div><div class="foot"></div></div>' +
@@ -308,12 +397,32 @@
     ui.qs = sr.querySelector(".qs");
     ui.pbody = sr.querySelector(".pbody");
     ui.foot = sr.querySelector(".foot");
-    ui.fab = sr.querySelector(".fab");
+    ui.fab = sr.querySelector(".send");
     ui.mask = sr.querySelector(".mask");
     ui.pop = sr.querySelector(".pop");
     ui.input = sr.querySelector("input[type=file]");
+    ui.queue = sr.querySelector(".queue");
+    ui.qls = sr.querySelector(".qls");
+    ui.queue.querySelector(".qh").addEventListener("click", function () {
+      ui.queue.classList.toggle("min");
+    });
+    ui.qls.addEventListener("click", onQueueClick);
 
-    // 点按钮不要抢走正文的焦点（选区还在，键盘不收起）；输入框除外
+    // 点按钮不要抢走正文的焦点（选区还在，键盘不收起）；输入框除外。
+    // 但键盘收着时（焦点还在正文上），点按钮浏览器会把键盘叫出来：先让正文失去焦点，选区记着，要改文字时再还回去
+    sr.addEventListener("pointerdown", function (e) {
+      if (!e.target.closest || e.target.closest(".ed,input,.body")) return;
+      if (!root.hasAttribute("data-kb") && sr.activeElement === ui.ed) ui.ed.blur();
+      var b = e.target.closest("button");
+      if (b && !b.disabled) {
+        press(b);
+        buzz(b.classList.contains("send") ? 14 : 8);
+      }
+      if (b && b.getAttribute("data-act") === "cursor") swipeStart(e, b);
+    });
+    sr.addEventListener("pointerup", unpress);
+    sr.addEventListener("pointercancel", unpress);
+    sr.addEventListener("pointermove", swipeMove);
     sr.addEventListener("mousedown", function (e) {
       if (e.target.closest && !e.target.closest(".ed,input")) e.preventDefault();
     });
@@ -326,9 +435,23 @@
     ui.mask.addEventListener("click", closePop);
     ui.input.addEventListener("change", function () {
       addFiles(ui.input.files);
+      ui.input.value = ""; // 下次选同一张也能触发
     });
     document.addEventListener("selectionchange", onSel);
     new MutationObserver(changed).observe(ui.ed, { childList: true, subtree: true, characterData: true });
+    ui.body.addEventListener("click", function (e) {
+      if (e.target !== ui.body) return;
+      var s = sel();
+      ui.ed.focus();
+      s.selectAllChildren(ui.ed);
+      s.collapseToEnd();
+    });
+    if (window.visualViewport) {
+      visualViewport.addEventListener("resize", fit);
+      visualViewport.addEventListener("scroll", fit);
+    }
+    window.addEventListener("resize", fit);
+    fit();
 
     try { document.execCommand("styleWithCSS", false, true); } catch (e) {}
     drawQuick();
@@ -348,6 +471,9 @@
   }
 
   function unmount() {
+    batch = null;
+    clearTimeout(queueTimer);
+    queueIds = [];
     Object.keys(items).forEach(function (id) {
       var it = items[id];
       it.gone = true;
@@ -357,11 +483,29 @@
     else saveDraft();
     if (unwatch) unwatch();
     document.removeEventListener("selectionchange", onSel);
+    if (window.visualViewport) {
+      visualViewport.removeEventListener("resize", fit);
+      visualViewport.removeEventListener("scroll", fit);
+    }
+    window.removeEventListener("resize", fit);
     clearTimeout(draftTimer);
     if (root && root.parentNode) root.parentNode.removeChild(root);
     root = sr = vm = unwatch = null;
     items = {};
     ui = {};
+  }
+
+  // 跟着可见区域（键盘挡住的部分不算）走：卡片总在键盘上面
+  function fit() {
+    if (!root) return;
+    var v = window.visualViewport;
+    var top = v ? v.offsetTop : 0, h = v ? v.height : innerHeight;
+    root.style.top = top + "px";
+    root.style.bottom = "auto";
+    root.style.height = h + "px";
+    if (innerHeight - h > 120) root.setAttribute("data-kb", "");
+    else root.removeAttribute("data-kb");
+    if (ui.pop && ui.pop.classList.contains("in")) placePop(popRight); // 键盘出来 / 收起：菜单跟着挪，不关（正在收回的不管）
   }
 
   // ---- 内容 ----
@@ -448,12 +592,75 @@
         else up++;
       });
       ui.stat.classList.toggle("bad", !!fail);
-      ui.stat.textContent = fail ? "有 " + fail + " 张没传上，点图片重试" : up ? "上传中 " + done + "/" + imgs.length + (text ? " · " + text.length + " 字" : "") : text ? text.length + " 字" : "";
+      ui.stat.textContent = fail ? "有 " + fail + " 张没传上，点图片重试" : text ? text.length + " 字" : "";
+      drawQueue();
       ui.fab.disabled = submitting || !!up || !!fail || empty;
-      ui.fab.innerHTML = submitting ? '<span class="spin"></span>' : ico(vm && vm.isSave ? "save" : "send", 26);
+      var fs = vm && vm.isSave ? "save" : "send";
+      if (ui.fab.getAttribute("data-s") !== fs) {
+        ui.fab.setAttribute("data-s", fs);
+        ui.fab.innerHTML = ico(fs, 22) + '<span class="spin"></span>';
+      }
+      ui.fab.classList.toggle("fly", submitting);
       clearTimeout(draftTimer);
       draftTimer = setTimeout(saveDraft, 800);
     });
+  }
+
+  // ---- 震动、按下反馈 ----
+  function buzz(ms) {
+    try {
+      if (navigator.vibrate) navigator.vibrate(ms || 8);
+    } catch (e) {}
+  }
+  var pressedBtn = null, pressedAt = 0;
+  function press(b) {
+    unpressNow();
+    pressedBtn = b;
+    pressedAt = Date.now();
+    b.classList.add("pressed");
+  }
+  function unpressNow() {
+    if (pressedBtn) pressedBtn.classList.remove("pressed");
+    pressedBtn = null;
+  }
+  function unpress(e) {
+    swipeEnd(e);
+    var b = pressedBtn;
+    if (!b) return;
+    pressedBtn = null;
+    // 点得太快也让人看到按下去了（至少 90ms）
+    setTimeout(function () { b.classList.remove("pressed"); }, Math.max(0, 90 - (Date.now() - pressedAt)));
+  }
+
+  // 光标按钮按住滑：左右每 14px 走一个字，上下每 22px 走一行，每走一步轻震一下（像 fluxdo 的光标滑钮）
+  var swipe = null, swiped = false;
+  function swipeStart(e, b) {
+    swiped = false;
+    swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+    try { b.setPointerCapture(e.pointerId); } catch (er) {}
+  }
+  function swipeMove(e) {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    var dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    while (Math.abs(dx) >= 14) {
+      move(dx > 0 ? "right" : "left");
+      buzz(5);
+      swipe.x += dx > 0 ? 14 : -14;
+      dx = e.clientX - swipe.x;
+      swipe.moved = true;
+    }
+    while (Math.abs(dy) >= 22) {
+      move(dy > 0 ? "down" : "up");
+      buzz(5);
+      swipe.y += dy > 0 ? 22 : -22;
+      dy = e.clientY - swipe.y;
+      swipe.moved = true;
+    }
+  }
+  function swipeEnd(e) {
+    if (!swipe || (e && e.pointerId !== swipe.id)) return;
+    swiped = swipe.moved;
+    swipe = null;
   }
 
   // ---- 选区 ----
@@ -518,10 +725,12 @@
   // 常用按钮的「按下」状态（光标在粗体里，粗体按钮就亮）
   function drawState() {
     if (!ui.qs) return;
+    var s = sel();
+    var inside = s && s.rangeCount && ui.ed.contains(s.anchorNode);
     [].slice.call(ui.qs.querySelectorAll("[data-tool]")).forEach(function (b) {
       var t = BY[b.getAttribute("data-tool")];
       var on = false;
-      try {
+      if (inside) try {
         if (t.st) on = document.queryCommandState(t.st);
         else if (t.block) on = String(document.queryCommandValue("formatBlock") || "").toLowerCase() === t.block;
       } catch (e) {}
@@ -562,17 +771,39 @@
     ui.card.classList.toggle("custom", customizing);
   }
 
+  function animateCard(change, open) {
+    var card = ui.card;
+    var h0 = card.getBoundingClientRect().height;
+    change();
+    var h1 = card.getBoundingClientRect().height;
+    if (Math.abs(h1 - h0) < 1) return;
+    clearTimeout(card._t);
+    card.style.transition = "none";
+    card.style.height = h0 + "px";
+    void card.offsetHeight;
+    card.style.transition = "height " + (open ? 280 : 200) + "ms " + EO;
+    card.style.height = h1 + "px";
+    card._t = setTimeout(function () {
+      card.style.transition = "";
+      card.style.height = "";
+    }, open ? 300 : 220);
+  }
+
   function openPanel() {
     closePop();
-    panelOpen = true;
-    customizing = false;
     ui.ed.blur(); // 收起键盘，给面板腾地方
-    drawPanel();
-    ui.pbody.scrollTop = 0;
+    animateCard(function () {
+      panelOpen = true;
+      customizing = false;
+      drawPanel();
+      ui.pbody.scrollTop = 0;
+    }, true);
   }
   function closePanel() {
-    panelOpen = customizing = false;
-    drawPanel();
+    animateCard(function () {
+      panelOpen = customizing = false;
+      drawPanel();
+    }, false);
   }
 
   function runTool(id, btn) {
@@ -603,12 +834,7 @@
       return;
     }
     if (tool) return runTool(tool, b);
-    if (act === "close") return history.back();
     if (act === "send") return submit();
-    if (act === "more") return openMenu(b, [
-      { t: "清空", run: function () { selectAll(); exec("delete"); } },
-      { t: "用学校原来的页面", run: function () { skipVm = vm; unmount(); } }
-    ], true);
     if (act === "open") return openPanel();
     if (act === "close-panel") return closePanel();
     if (act === "customize") {
@@ -625,6 +851,10 @@
       drawQuick();
       return drawPanel();
     }
+    if (act === "cursor" && swiped) {
+      swiped = false; // 刚才是按住滑动移动光标，不是点
+      return;
+    }
     if (act === "cursor") return openMenu(b, [
       { t: "向左移动", i: "mleft", keep: true, run: function () { move("left"); } },
       { t: "向右移动", i: "mright", keep: true, run: function () { move("right"); } },
@@ -632,7 +862,7 @@
       { t: "向下移动", i: "mdown", keep: true, run: function () { move("down"); } },
       { t: "扩展选区", i: "extend", keep: true, on: extendSel, run: function (el) { extendSel = !extendSel; el.classList.toggle("on", extendSel); } }
     ], true);
-    if (act === "editmenu") return openGrid(b, ["undo", "redo", "selall", "copy", "cut", "paste"]);
+    if (act === "editmenu") return openGrid(b, ["undo", "redo", "selall", "copy", "cut", "paste", "clearall", "original"]);
   }
 
   // 正文里点图片：× 删掉；没传上的点一下重试
@@ -643,6 +873,7 @@
     var it = items[id];
     if (e.target.closest(".px")) {
       if (submitting) return;
+      if (it && it.file) return removeItem(id);
       w.parentNode.removeChild(w);
       touched = true;
       changed();
@@ -657,7 +888,9 @@
   }
 
   // ---- 弹出的小菜单（卡片上方） ----
+  var popRight = false;
   function placePop(alignRight) {
+    popRight = alignRight;
     var h = root.getBoundingClientRect().height;
     var top = ui.card.getBoundingClientRect().top - root.getBoundingClientRect().top;
     ui.pop.style.bottom = h - top + 8 + "px";
@@ -667,17 +900,34 @@
     ui.mask.style.display = "block";
     ui.pop.style.display = "block";
   }
-  function openPop(html, alignRight, bind) {
+  var popTimer = null;
+  function openPop(html, alignRight, bind, anchor) {
     if (panelOpen) closePanel();
-    ui.pop.innerHTML = html;
+    clearTimeout(popTimer);
+    var pop = ui.pop;
+    pop.classList.remove("in", "out");
+    pop.innerHTML = html;
     placePop(alignRight);
-    if (bind) bind(ui.pop);
+    // 展开的起点：点的那个按钮（fluxdo 的菜单从按钮的位置长出来）
+    var pr = pop.getBoundingClientRect(), ar = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null;
+    pop.style.setProperty("--ox", ar ? Math.round(ar.left + ar.width / 2 - pr.left) + "px" : (alignRight ? "90%" : "10%"));
+    pop.style.setProperty("--oy", ar ? Math.round(ar.top + ar.height / 2 - pr.top) + "px" : "100%");
+    void pop.offsetWidth;
+    pop.classList.add("in");
+    if (bind) bind(pop);
   }
   function closePop() {
-    if (!ui.pop) return;
-    ui.pop.style.display = "none";
-    ui.mask.style.display = "none";
-    ui.pop.innerHTML = "";
+    if (!ui.pop || ui.pop.style.display !== "block") return;
+    var pop = ui.pop, mask = ui.mask;
+    mask.style.display = "none";
+    pop.classList.remove("in");
+    pop.classList.add("out");
+    clearTimeout(popTimer);
+    popTimer = setTimeout(function () {
+      pop.style.display = "none";
+      pop.classList.remove("out");
+      pop.innerHTML = "";
+    }, 160);
   }
   // 一列：图标 + 文字
   function openMenu(anchor, list, alignRight) {
@@ -691,7 +941,7 @@
           m.run(el);
         });
       });
-    });
+    }, anchor);
   }
   // 三列格子：撤销、恢复、全选、复制、剪切、粘贴
   function openGrid(anchor, ids) {
@@ -705,12 +955,12 @@
           runTool(el.getAttribute("data-g"));
         });
       });
-    });
+    }, anchor);
   }
 
   var COLORS = ["#1a1c1e", "#d93025", "#e8710a", "#188038", "#1a73e8", "#9334e6", "#80868b"];
   var MARKS = ["none", "#fff59d", "#c8e6c9", "#bbdefb", "#f8bbd0"];
-  function openColor() {
+  function openColor(anchor) {
     openPop('<div class="row"><b>文字</b>' + COLORS.map(function (c) {
       return '<button class="sw" data-c="' + c + '" style="background:' + c + '" aria-label="文字颜色"></button>';
     }).join("") + '</div><div class="row"><b>背景</b>' + MARKS.map(function (c) {
@@ -729,14 +979,14 @@
           exec("hiliteColor", c === "none" ? "transparent" : c);
         });
       });
-    });
+    }, anchor);
   }
-  function openSize() {
-    openMenu(null, [["小", 2], ["正常", 3], ["大", 5], ["特大", 6]].map(function (s) {
+  function openSize(anchor) {
+    openMenu(anchor, [["小", 2], ["正常", 3], ["大", 5], ["特大", 6]].map(function (s) {
       return { t: s[0], run: function () { exec("fontSize", String(s[1])); } };
     }), false);
   }
-  function openLink() {
+  function openLink(anchor) {
     var s = sel();
     var picked = range && !range.collapsed ? range.toString() : "";
     openPop('<div style="width:280px;padding:6px 8px">' +
@@ -756,10 +1006,10 @@
         if (picked) exec("createLink", u);
         else exec("insertHTML", '<a href="' + esc(u) + '">' + esc((txt && txt.value.trim()) || u) + "</a>&nbsp;");
       });
-    });
+    }, anchor);
     void s;
   }
-  function openTable() {
+  function openTable(anchor) {
     var r = 3, c = 3;
     openPop('<div style="padding:6px 10px;width:240px">' +
       '<div class="row"><b>行</b><div class="step"><button data-s="r-">−</button><span data-v="r">3</span><button data-s="r+">+</button></div></div>' +
@@ -780,7 +1030,7 @@
         var row = "<tr>" + new Array(c + 1).join("<td><br></td>") + "</tr>";
         exec("insertHTML", "<table><tbody>" + new Array(r + 1).join(row) + "</tbody></table><div><br></div>");
       });
-    });
+    }, anchor);
   }
 
   // ---- 图片 ----
@@ -791,19 +1041,377 @@
 
   function addFiles(list) {
     var files = [].slice.call(list || []).filter(function (f) { return /^image\//.test(f.type) || /\.(jpe?g|png|gif|webp|bmp)$/i.test(f.name); });
-    if (!files.length) return;
-    var room = MAX - present().length;
+    files = files.slice(0, Math.max(0, MAX - present().length));
+    if (files.length) openConfirm(files);
+  }
+
+  // ---- 上传图片确认：预览（多张左右翻）、压缩质量、大概多大、隐私打码、编辑图片 ----
+  var batch = null; // {list: [{file, name, url, canvas}], i, q}
+  function openConfirm(files) {
+    closePop();
+    if (panelOpen) closePanel();
+    if (sr.activeElement === ui.ed) ui.ed.blur();
+    batch = { list: files.map(function (f) { return { file: f, name: f.name || "image.jpg", url: URL.createObjectURL(f), canvas: null }; }), i: 0, q: 85 };
+    var lay = document.createElement("div");
+    lay.className = "layer";
+    lay.innerHTML = '<div class="dlg"><h2>上传图片确认</h2>' +
+      '<div class="pv"><img alt=""><button class="nv l" data-c="prev" aria-label="上一张">' + ico("prev") + '</button>' +
+      '<button class="nv r" data-c="next" aria-label="下一张">' + ico("next") + '</button><span class="pg"></span>' +
+      '<button class="rm" data-c="drop" aria-label="不传这张">×</button><span class="ed2">已编辑</span></div>' +
+      '<div class="qrow"><span>压缩质量：</span><input type="range" min="30" max="100" step="5" value="85"><b>85%</b></div>' +
+      '<div class="szl">' + ico("image", 20) + "<span></span></div>" +
+      '<div class="two"><button class="t1" data-c="mosaic">' + ico("shield", 22) + '隐私打码</button>' +
+      '<button class="t2" data-c="edit">' + ico("pencil", 22) + "编辑图片</button></div>" +
+      '<div class="acts2"><button data-c="cancel">取消</button><button class="pri" data-c="ok">上传</button></div></div>';
+    sr.appendChild(lay);
+    ui.layer = lay;
+    var range2 = lay.querySelector("input[type=range]");
+    range2.addEventListener("input", function () {
+      batch.q = +range2.value;
+      drawConfirm();
+      estimate();
+    });
+    lay.addEventListener("click", function (e) {
+      var b2 = e.target.closest && e.target.closest("[data-c]");
+      if (e.target === lay) return closeConfirm();
+      if (!b2) return;
+      var c = b2.getAttribute("data-c");
+      var cur = batch.list[batch.i];
+      if (c === "prev" || c === "next") {
+        batch.i = (batch.i + (c === "next" ? 1 : batch.list.length - 1)) % batch.list.length;
+        drawConfirm();
+        estimate();
+      } else if (c === "drop") {
+        batch.list.splice(batch.i, 1);
+        if (!batch.list.length) return closeConfirm();
+        batch.i = Math.min(batch.i, batch.list.length - 1);
+        drawConfirm();
+        estimate();
+      } else if (c === "mosaic") {
+        openMosaic(cur, function (cv) { setEdited(cur, cv); });
+      } else if (c === "edit") {
+        openCrop(cur, function (cv) { setEdited(cur, cv); });
+      } else if (c === "cancel") {
+        closeConfirm();
+      } else if (c === "ok") {
+        var list = batch.list, q = batch.q;
+        closeConfirm();
+        startUploads(list, q);
+      }
+    });
+    drawConfirm();
+    estimate();
+  }
+  function closeConfirm() {
+    var L = ui.layer;
+    ui.layer = null;
+    batch = null;
+    if (!L) return;
+    L.classList.add("bye");
+    setTimeout(function () { if (L.parentNode) L.parentNode.removeChild(L); }, 170);
+  }
+  function setEdited(entry, cv) {
+    entry.canvas = cv;
+    cv.toBlob(function (b) {
+      if (!b) return;
+      entry.url = URL.createObjectURL(b);
+      if (batch) {
+        drawConfirm();
+        estimate();
+      }
+    }, "image/jpeg", 0.9);
+  }
+  function drawConfirm() {
+    if (!batch || !ui.layer) return;
+    var L = ui.layer, cur = batch.list[batch.i], many = batch.list.length > 1;
+    L.querySelector(".pv img").src = cur.url;
+    L.querySelector(".pg").textContent = batch.i + 1 + "/" + batch.list.length;
+    [].slice.call(L.querySelectorAll(".nv,.pg")).forEach(function (el) { el.style.display = many ? "" : "none"; });
+    L.querySelector(".ed2").style.display = cur.canvas ? "" : "none";
+    var r2 = L.querySelector("input[type=range]");
+    r2.style.setProperty("--p", ((batch.q - 30) / 70) * 100 + "%");
+    L.querySelector(".qrow b").textContent = batch.q + "%";
+  }
+  function kb(n) {
+    return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : (n / 1024).toFixed(1) + " KB";
+  }
+  // 大概多大：真的压一下当前这张，按它的比例估全部
+  var estTimer = null, estSeq = 0;
+  function estimate() {
+    if (!batch) return;
+    var total = batch.list.reduce(function (t, e) { return t + e.file.size; }, 0);
+    var label = "原始大小" + (batch.list.length > 1 ? "（" + batch.list.length + " 张）" : "") + "：" + kb(total);
+    var span = ui.layer.querySelector(".szl span");
+    span.innerHTML = esc(label);
+    clearTimeout(estTimer);
+    var my = ++estSeq, cur = batch.list[batch.i], q = batch.q;
+    estTimer = setTimeout(function () {
+      encode(cur, q).then(function (blob) {
+        if (!batch || my !== estSeq) return;
+        var r = blob.size / cur.file.size;
+        var est = cur.canvas || q < 100 ? Math.min(total, total * r) : total;
+        if (!cur.canvas && r >= 1) est = total;
+        span.innerHTML = esc(label) + " → <em>约 " + kb(est) + "</em>";
+      });
+    }, 200);
+  }
+
+  // 解出图片（长边最多 2560），编辑、压缩都从这里开始；编辑过的直接用编辑结果
+  function loadCanvas(entry) {
+    if (entry.canvas) return Promise.resolve(entry.canvas);
+    return createImageBitmap(entry.file).then(function (bmp) {
+      var k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
+      var c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * k);
+      c.height = Math.round(bmp.height * k);
+      var g = c.getContext("2d");
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(bmp, 0, 0, c.width, c.height);
+      if (bmp.close) bmp.close();
+      return c;
+    });
+  }
+  // 按压缩质量出要传的文件：100% 又没编辑过就传原图；GIF 不动（会丢动画）
+  function encode(entry, q) {
+    if ((q >= 100 && !entry.canvas) || (/gif$/i.test(entry.file.type) && !entry.canvas) || !window.createImageBitmap) return Promise.resolve(entry.file);
+    return loadCanvas(entry).then(function (c) {
+      return new Promise(function (res) {
+        c.toBlob(function (b) { res(b || entry.file); }, "image/jpeg", Math.min(q, 95) / 100);
+      });
+    }).catch(function () { return entry.file; });
+  }
+
+  // ---- 全屏编辑（隐私打码、编辑图片）共用的外壳 ----
+  function openFull(title, foot, onOk) {
+    var f = document.createElement("div");
+    f.className = "full";
+    f.innerHTML = '<div class="hd"><button data-h="no">取消</button><b>' + title + '</b><button class="ok" data-h="ok">完成</button></div>' +
+      '<div class="stage"></div><div class="ft">' + foot + "</div>";
+    sr.appendChild(f);
+    function bye() {
+      f.classList.add("bye");
+      setTimeout(function () { if (f.parentNode) f.parentNode.removeChild(f); }, 190);
+    }
+    f.querySelector('[data-h="no"]').addEventListener("click", bye);
+    f.querySelector('[data-h="ok"]').addEventListener("click", function () {
+      bye();
+      onOk();
+    });
+    return f;
+  }
+  // 画布放进舞台中间（按比例缩小），返回显示的位置和比例
+  function fitCanvas(stage, cv, w, h) {
+    var sw = stage.clientWidth - 32, sh = stage.clientHeight - 32;
+    var k = Math.min(sw / w, sh / h);
+    var dw = Math.round(w * k), dh = Math.round(h * k);
+    cv.style.width = dw + "px";
+    cv.style.height = dh + "px";
+    cv.style.left = Math.round((stage.clientWidth - dw) / 2) + "px";
+    cv.style.top = Math.round((stage.clientHeight - dh) / 2) + "px";
+    return { x: (stage.clientWidth - dw) / 2, y: (stage.clientHeight - dh) / 2, w: dw, h: dh, k: k };
+  }
+
+  // 隐私打码：手指涂过的地方打上马赛克（按原图算每一格的平均颜色，涂几遍都一样），可以撤销
+  function openMosaic(entry, done) {
+    loadCanvas(entry).then(function (base) {
+      var W = base.width, H = base.height;
+      var orig = base.getContext("2d").getImageData(0, 0, W, H);
+      var cv = document.createElement("canvas");
+      cv.width = W;
+      cv.height = H;
+      var g = cv.getContext("2d");
+      g.putImageData(orig, 0, 0);
+      var cell = Math.max(6, Math.round(Math.max(W, H) / 48));
+      var sizes = [["小", 0.035], ["中", 0.06], ["大", 0.1]];
+      var radius = Math.max(W, H) * 0.06;
+      var strokes = [], painted = {};
+      var f = openFull("隐私打码", sizes.map(function (z, k) {
+        return '<button data-z="' + k + '"' + (k === 1 ? ' class="on"' : "") + ">" + z[0] + "</button>";
+      }).join("") + '<button data-u="1" disabled>' + ico("undo", 20) + "撤销</button>", function () { done(cv); });
+      var stage = f.querySelector(".stage");
+      stage.appendChild(cv);
+      var pos = fitCanvas(stage, cv, W, H);
+      var undoBtn = f.querySelector("[data-u]");
+      [].slice.call(f.querySelectorAll("[data-z]")).forEach(function (b2) {
+        b2.addEventListener("click", function () {
+          radius = Math.max(W, H) * sizes[+b2.getAttribute("data-z")][1];
+          [].slice.call(f.querySelectorAll("[data-z]")).forEach(function (x) { x.classList.toggle("on", x === b2); });
+        });
+      });
+      function block(bx, by) {
+        var key = bx + "," + by;
+        if (painted[key]) return;
+        painted[key] = 1;
+        var x0 = bx * cell, y0 = by * cell, x1 = Math.min(W, x0 + cell), y1 = Math.min(H, y0 + cell);
+        if (x0 >= W || y0 >= H || x1 <= 0 || y1 <= 0) return;
+        var r = 0, gg = 0, b3 = 0, n = 0, d = orig.data;
+        for (var y = y0; y < y1; y += 2) {
+          for (var x = x0; x < x1; x += 2) {
+            var i = (y * W + x) * 4;
+            r += d[i]; gg += d[i + 1]; b3 += d[i + 2]; n++;
+          }
+        }
+        g.fillStyle = "rgb(" + Math.round(r / n) + "," + Math.round(gg / n) + "," + Math.round(b3 / n) + ")";
+        g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      }
+      function dab(x, y, rad) {
+        for (var by = Math.floor((y - rad) / cell); by <= Math.floor((y + rad) / cell); by++) {
+          for (var bx = Math.floor((x - rad) / cell); bx <= Math.floor((x + rad) / cell); bx++) {
+            var cx = (bx + 0.5) * cell, cy = (by + 0.5) * cell;
+            if ((cx - x) * (cx - x) + (cy - y) * (cy - y) <= (rad + cell / 2) * (rad + cell / 2)) block(bx, by);
+          }
+        }
+      }
+      function line(a2, b4, rad) {
+        var dx = b4[0] - a2[0], dy = b4[1] - a2[1], len = Math.sqrt(dx * dx + dy * dy), steps = Math.max(1, Math.ceil(len / (rad / 2)));
+        for (var k = 1; k <= steps; k++) dab(a2[0] + (dx * k) / steps, a2[1] + (dy * k) / steps, rad);
+      }
+      function at(e) {
+        return [(e.clientX - cv.getBoundingClientRect().left) / pos.k, (e.clientY - cv.getBoundingClientRect().top) / pos.k];
+      }
+      var cur = null;
+      cv.addEventListener("pointerdown", function (e) {
+        cv.setPointerCapture && cv.setPointerCapture(e.pointerId);
+        cur = { r: radius, pts: [at(e)] };
+        strokes.push(cur);
+        dab(cur.pts[0][0], cur.pts[0][1], cur.r);
+        undoBtn.disabled = false;
+      });
+      cv.addEventListener("pointermove", function (e) {
+        if (!cur) return;
+        var p2 = at(e);
+        line(cur.pts[cur.pts.length - 1], p2, cur.r);
+        cur.pts.push(p2);
+      });
+      function up() { cur = null; }
+      cv.addEventListener("pointerup", up);
+      cv.addEventListener("pointercancel", up);
+      undoBtn.addEventListener("click", function () {
+        strokes.pop();
+        painted = {};
+        g.putImageData(orig, 0, 0);
+        strokes.forEach(function (st) {
+          dab(st.pts[0][0], st.pts[0][1], st.r);
+          for (var k = 1; k < st.pts.length; k++) line(st.pts[k - 1], st.pts[k], st.r);
+        });
+        undoBtn.disabled = !strokes.length;
+      });
+    }).catch(function () {});
+  }
+
+  // 编辑图片：左转 / 右转、拖框裁剪、还原
+  function openCrop(entry, done) {
+    loadCanvas(entry).then(function (base) {
+      var rot = 0, crop = { x: 0, y: 0, w: 1, h: 1 };
+      var f = openFull("编辑图片", '<button data-r="l">' + ico("rotl", 20) + "向左转</button>" +
+        '<button data-r="r">' + ico("rotr", 20) + "向右转</button>" +
+        '<button data-r="0">' + ico("reset", 20) + "还原</button>", function () { done(output()); });
+      var stage = f.querySelector(".stage");
+      var cv = document.createElement("canvas");
+      var box = document.createElement("div");
+      box.className = "crop";
+      box.innerHTML = '<i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i>';
+      stage.appendChild(cv);
+      stage.appendChild(box);
+      var pos = null;
+      function dims() { return rot % 2 ? [base.height, base.width] : [base.width, base.height]; }
+      function drawRot(target, scale) {
+        var d = dims();
+        target.width = Math.max(1, Math.round(d[0] * scale));
+        target.height = Math.max(1, Math.round(d[1] * scale));
+        var g = target.getContext("2d");
+        g.save();
+        g.translate(target.width / 2, target.height / 2);
+        g.rotate((rot * Math.PI) / 2);
+        g.drawImage(base, (-base.width * scale) / 2, (-base.height * scale) / 2, base.width * scale, base.height * scale);
+        g.restore();
+      }
+      function render() {
+        var d = dims();
+        pos = fitCanvas(stage, cv, d[0], d[1]);
+        drawRot(cv, Math.min(1, (pos.w * (window.devicePixelRatio || 1)) / d[0]));
+        place();
+      }
+      function place() {
+        box.style.left = pos.x + crop.x * pos.w + "px";
+        box.style.top = pos.y + crop.y * pos.h + "px";
+        box.style.width = crop.w * pos.w + "px";
+        box.style.height = crop.h * pos.h + "px";
+      }
+      function output() {
+        var full = document.createElement("canvas");
+        drawRot(full, 1);
+        var out = document.createElement("canvas");
+        var x = Math.round(crop.x * full.width), y = Math.round(crop.y * full.height);
+        out.width = Math.max(1, Math.round(crop.w * full.width));
+        out.height = Math.max(1, Math.round(crop.h * full.height));
+        out.getContext("2d").drawImage(full, x, y, out.width, out.height, 0, 0, out.width, out.height);
+        return out;
+      }
+      [].slice.call(f.querySelectorAll("[data-r]")).forEach(function (b2) {
+        b2.addEventListener("click", function () {
+          var r = b2.getAttribute("data-r");
+          rot = r === "0" ? 0 : (rot + (r === "r" ? 1 : 3)) % 4;
+          crop = { x: 0, y: 0, w: 1, h: 1 };
+          render();
+        });
+      });
+      // 拖四个角改大小，拖框里面挪位置
+      var drag = null, MIN = 0.08;
+      stage.addEventListener("pointerdown", function (e) {
+        var r0 = stage.getBoundingClientRect();
+        var px = (e.clientX - r0.left - pos.x) / pos.w, py = (e.clientY - r0.top - pos.y) / pos.h;
+        var tx = 28 / pos.w, ty = 28 / pos.h;
+        var near = function (a2, b4, t) { return Math.abs(a2 - b4) <= t; };
+        var mode = null;
+        if (near(px, crop.x, tx) && near(py, crop.y, ty)) mode = "a";
+        else if (near(px, crop.x + crop.w, tx) && near(py, crop.y, ty)) mode = "b";
+        else if (near(px, crop.x, tx) && near(py, crop.y + crop.h, ty)) mode = "c";
+        else if (near(px, crop.x + crop.w, tx) && near(py, crop.y + crop.h, ty)) mode = "d";
+        else if (px > crop.x && px < crop.x + crop.w && py > crop.y && py < crop.y + crop.h) mode = "m";
+        if (!mode) return;
+        stage.setPointerCapture && stage.setPointerCapture(e.pointerId);
+        drag = { mode: mode, px: px, py: py, c: { x: crop.x, y: crop.y, w: crop.w, h: crop.h } };
+      });
+      stage.addEventListener("pointermove", function (e) {
+        if (!drag) return;
+        var r0 = stage.getBoundingClientRect();
+        var dx = (e.clientX - r0.left - pos.x) / pos.w - drag.px, dy = (e.clientY - r0.top - pos.y) / pos.h - drag.py;
+        var c = drag.c, x0 = c.x, y0 = c.y, x1 = c.x + c.w, y1 = c.y + c.h;
+        if (drag.mode === "m") {
+          var nx = Math.max(0, Math.min(1 - c.w, c.x + dx)), ny = Math.max(0, Math.min(1 - c.h, c.y + dy));
+          crop = { x: nx, y: ny, w: c.w, h: c.h };
+        } else {
+          if (drag.mode === "a" || drag.mode === "c") x0 = Math.max(0, Math.min(x1 - MIN, x0 + dx));
+          else x1 = Math.min(1, Math.max(x0 + MIN, x1 + dx));
+          if (drag.mode === "a" || drag.mode === "b") y0 = Math.max(0, Math.min(y1 - MIN, y0 + dy));
+          else y1 = Math.min(1, Math.max(y0 + MIN, y1 + dy));
+          crop = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+        }
+        place();
+      });
+      function up() { drag = null; }
+      stage.addEventListener("pointerup", up);
+      stage.addEventListener("pointercancel", up);
+      render();
+    }).catch(function () {});
+  }
+
+  // 点了「上传」：插进正文（每张一行），开始传；上面出上传队列
+  function startUploads(list, q) {
     var html = "";
     var ids = [];
-    files.slice(0, Math.max(0, room)).forEach(function (f) {
+    list.forEach(function (e) {
       var id = String(++seq);
-      items[id] = { file: f, name: f.name || "image.jpg", thumb: URL.createObjectURL(f), status: "wait", pct: 0 };
+      items[id] = { file: e.file, canvas: e.canvas, name: e.name, thumb: e.url, q: q, status: "wait", pct: 0 };
       ids.push(id);
-      html += "<div>" + imgHtml(id, items[id].thumb) + "</div>";
+      html += "<div>" + imgHtml(id, e.url) + "</div>";
     });
     if (!html) return;
-    exec("insertHTML", html + "<div><br></div>"); // 插在光标处，每张一行，后面空一行接着写
+    exec("insertHTML", html + "<div><br></div>"); // 插在光标处，后面空一行接着写
     ids.forEach(paint);
+    if (ui.queue) ui.queue.classList.remove("min");
     pump();
     changed();
   }
@@ -812,6 +1420,7 @@
   function paint(id) {
     var it = items[id];
     if (!it || !ui.ed) return;
+    drawQueue();
     [].slice.call(ui.ed.querySelectorAll('.zh-img[data-zh="' + id + '"]')).forEach(function (w) {
       var pm = w.querySelector(".pm"), pb = w.querySelector(".pb");
       if (!pm || !pb) return;
@@ -834,29 +1443,13 @@
     });
   }
 
-  // 大照片先压缩：长边 2560，JPEG 85%（作业照片够清楚，传得快很多）；压不了、压完更大就传原图
+  // 按确认框里选的压缩质量出文件；压完反而更大（又没编辑过）就传原图
   function prepare(it) {
-    var f = it.file;
-    if (!/^image\/(jpeg|png|webp|bmp)$/i.test(f.type) || f.size < BIG || !window.createImageBitmap) return Promise.resolve(f);
-    return createImageBitmap(f).then(function (bmp) {
-      var k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
-      var c = document.createElement("canvas");
-      c.width = Math.round(bmp.width * k);
-      c.height = Math.round(bmp.height * k);
-      var g = c.getContext("2d");
-      g.fillStyle = "#fff";
-      g.fillRect(0, 0, c.width, c.height);
-      g.drawImage(bmp, 0, 0, c.width, c.height);
-      if (bmp.close) bmp.close();
-      return new Promise(function (res) {
-        c.toBlob(function (b) {
-          if (b && b.size < f.size) {
-            it.name = it.name.replace(/\.[^.]*$/, "") + ".jpg";
-            res(b);
-          } else res(f);
-        }, "image/jpeg", 0.85);
-      });
-    }).catch(function () { return f; });
+    return encode(it, it.q == null ? 85 : it.q).then(function (b) {
+      if (b === it.file || (!it.canvas && b.size >= it.file.size)) return it.file;
+      it.name = it.name.replace(/\.[^.]*$/, "") + ".jpg";
+      return b;
+    });
   }
 
   // 登录凭证：跟学校页面一样，先找 sessionStorage，再找 cookie
@@ -871,6 +1464,7 @@
   function upload(id) {
     var it = items[id];
     it.status = "up";
+    it.prep = true; // 正在准备（压缩），传起来以后变成百分比
     it.pct = 0;
     paint(id);
     changed();
@@ -880,6 +1474,8 @@
       fd.append("file", blob, it.name);
       var x = new XMLHttpRequest();
       it.xhr = x;
+      it.prep = false;
+      it.size = blob.size;
       x.upload.onprogress = function (e) {
         if (!e.lengthComputable) return;
         it.pct = Math.min(99, Math.floor((e.loaded / e.total) * 100));
@@ -907,6 +1503,92 @@
       x.timeout = 180000;
       x.send(fd);
     });
+  }
+
+  // ---- 上传队列（工具卡片上面）：每张一行，缩略图、名字、状态、进度条、×；全传完 1.5 秒后收起 ----
+  var queueIds = [], queueTimer = null;
+  function drawQueue() {
+    if (!ui.queue) return;
+    var live = present();
+    Object.keys(items).forEach(function (id) {
+      var it = items[id];
+      if (it.file && queueIds.indexOf(id) < 0 && it.status !== "done") queueIds.push(id);
+    });
+    queueIds = queueIds.filter(function (id) { return items[id] && live.indexOf(items[id]) >= 0; });
+    var list = queueIds.map(function (id) { return items[id]; });
+    var done = list.filter(function (it) { return it.status === "done"; }).length;
+    var fail = list.filter(function (it) { return it.status === "fail"; }).length;
+    var busy = list.length - done - fail;
+    clearTimeout(queueTimer);
+    if (!list.length) {
+      ui.queue.classList.remove("show");
+      return;
+    }
+    ui.queue.classList.remove("bye");
+    ui.queue.classList.add("show");
+    var h = ui.queue.querySelector(".qh");
+    h.classList.toggle("bad", !!fail && !busy);
+    h.querySelector("b").textContent = busy ? (list.some(function (it) { return it.status === "up" && !it.prep; }) ? "正在上传" : "正在准备") :
+      fail ? "有 " + fail + " 张没传上" : "上传完成";
+    h.querySelector(".qc").textContent = done + "/" + list.length;
+    // 行没变就只改文字和进度条（整个重画缩略图会闪）
+    if (ui.qls.getAttribute("data-k") !== queueIds.join()) {
+      ui.qls.setAttribute("data-k", queueIds.join());
+      ui.qls.innerHTML = queueIds.map(function (id) {
+        return '<div class="qr" data-q="' + id + '"><img src="' + esc(items[id].thumb) + '" alt="">' +
+          '<div class="m"><div class="n"></div><div class="s"></div><div class="bar"><i></i></div></div>' +
+          '<button class="qx" data-x="' + id + '" aria-label="取消">' + ico("close", 20) + "</button></div>";
+      }).join("");
+    }
+    queueIds.forEach(function (id) {
+      var it = items[id], row = ui.qls.querySelector('[data-q="' + id + '"]');
+      if (!row) return;
+      row.classList.toggle("bad", it.status === "fail");
+      row.querySelector(".n").textContent = it.name;
+      row.querySelector(".s").textContent = it.status === "done" ? "已上传" : it.status === "fail" ? "没传上，点这里重试" : it.status === "wait" ? "等待中" :
+        it.prep ? "正在准备" : "上传中 " + it.pct + "%" + (it.size ? " · " + kb(it.size) : "");
+      row.querySelector(".bar i").style.width = (it.status === "done" ? 100 : it.status === "up" && !it.prep ? it.pct : 0) + "%";
+    });
+    if (!busy && !fail) {
+      queueTimer = setTimeout(function () {
+        if (!ui.queue) return;
+        var q = ui.queue;
+        q.classList.add("bye");
+        queueTimer = setTimeout(function () {
+          queueIds = [];
+          q.classList.remove("show", "bye");
+        }, 190);
+      }, 1500);
+    }
+  }
+  function onQueueClick(e) {
+    var x = e.target.closest && e.target.closest("[data-x]");
+    if (x) return removeItem(x.getAttribute("data-x"));
+    var row = e.target.closest && e.target.closest("[data-q]");
+    var it = row && items[row.getAttribute("data-q")];
+    if (it && it.status === "fail") {
+      it.status = "wait";
+      paint(row.getAttribute("data-q"));
+      pump();
+      changed();
+    }
+  }
+  // 取消一张：停止上传，从正文里拿掉
+  function removeItem(id) {
+    var it = items[id];
+    if (!it || submitting) return;
+    it.gone = true;
+    if (it.xhr) try { it.xhr.abort(); } catch (e) {}
+    [].slice.call(ui.ed.querySelectorAll('.zh-img[data-zh="' + id + '"]')).forEach(function (w) {
+      var p2 = w.parentNode;
+      p2.removeChild(w);
+      if (p2 !== ui.ed && !p2.textContent && !p2.querySelector("img,.zh-img")) p2.parentNode && p2.parentNode.removeChild(p2);
+    });
+    delete items[id];
+    touched = true;
+    drawQueue();
+    changed();
+    pump();
   }
 
   function finish(id) {

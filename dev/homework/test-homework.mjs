@@ -38,6 +38,16 @@ const BIG = file("big.png", png(1000, 1000, true)), BAD = file("bad.png", png(60
 
 // ---- 假服务器：页面 + 上传接口（要带对登录凭证；bad.png 第一次失败） ----
 const uploads = [];
+// JPEG 的宽高（找 SOF 段）
+function jpegSize(buf) {
+  for (let i = buf.indexOf(Buffer.from([0xff, 0xd8])) + 2; i > 1 && i < buf.length - 9; ) {
+    if (buf[i] !== 0xff) { i++; continue; }
+    const m = buf[i + 1];
+    if (m >= 0xc0 && m <= 0xc3) return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
+    i += 2 + buf.readUInt16BE(i + 2);
+  }
+  return null;
+}
 let failedBad = false;
 let uploadDelay = 400;
 const server = http.createServer((req, res) => {
@@ -54,7 +64,7 @@ const server = http.createServer((req, res) => {
       const head = body.slice(0, 400).toString("latin1");
       const name = (head.match(/name="file"; filename="([^"]*)"/) || [])[1] || "";
       const type = (head.match(/Content-Type: ([^\r\n]*)/) || [])[1] || "";
-      uploads.push({ auth: req.headers.authorization, name, type, size: body.length });
+      uploads.push({ auth: req.headers.authorization, name, type, size: body.length, body });
       setTimeout(() => {
         res.writeHead(200, { "content-type": "application/json" });
         if (name.startsWith("bad") && !failedBad) {
@@ -124,6 +134,7 @@ try {
     const { node } = await send("DOM.describeNode", { nodeId: host.nodeId, depth: 1, pierce: true });
     const shadow = (await send("DOM.requestNode", { objectId: (await send("DOM.resolveNode", { backendNodeId: node.shadowRoots[0].backendNodeId })).object.objectId })).nodeId;
     const { nodeId } = await send("DOM.querySelector", { nodeId: shadow, selector: "input[type=file]" });
+    await js(`${SR}.querySelector("input[type=file]").value = ""`);
     await send("DOM.setFileInputFiles", { nodeId, files: paths });
   };
   // 打开假页面：先到 #/home，再进 #/mobEditor（这样「提交成功 → 返回上一页」能回到 #/home），然后像 App 一样注入 page.js
@@ -144,8 +155,8 @@ try {
 
   const ED = `${SR}.querySelector(".ed")`;
   const st = () => js(`(() => { const h = document.getElementById("zhgc-hw"); if (!h) return null; const r = h.shadowRoot;
-    const fab = r.querySelector(".fab"), ed = r.querySelector(".ed");
-    return { title: r.querySelector(".ttl span").textContent, ctx: r.querySelector(".ctx .t").textContent, fab: fab.disabled ? "灰" : "亮",
+    const fab = r.querySelector(".send"), ed = r.querySelector(".ed");
+    return { ctx: r.querySelector(".ctx .t").textContent, fab: fab.disabled ? "灰" : "亮",
       fabLabel: fab.getAttribute("aria-label"), stat: r.querySelector(".stat").textContent, empty: ed.classList.contains("empty"),
       html: ed.innerHTML, quick: [...r.querySelectorAll(".qs [data-tool]")].map((b) => b.getAttribute("data-tool")),
       imgs: [...ed.querySelectorAll(".zh-img")].map((w) => { const m = w.querySelector(".pm"); return m.style.display === "none" ? "done" : m.getAttribute("data-t"); }) }; })()`);
@@ -155,17 +166,40 @@ try {
     await send("Input.insertText", { text });
     await sleep(150);
   };
-  const BTN = `(() => { const h = document.getElementById("zhgc-hw"); return h && h.shadowRoot.querySelector(".fab"); })()`;
+  const BTN = `(() => { const h = document.getElementById("zhgc-hw"); return h && h.shadowRoot.querySelector(".send"); })()`;
+  const dlg = () => js(`(() => { const L = ${SR}.querySelector(".layer"); if (!L) return null; const v = (s) => L.querySelector(s);
+    return { title: v("h2").textContent, pg: v(".pg").style.display === "none" ? "" : v(".pg").textContent, q: v(".qrow b").textContent,
+      size: v(".szl span").textContent, edited: v(".ed2").style.display !== "none" }; })()`);
+  const waitUploads = async (n, ms = 8000) => {
+    const t0 = Date.now();
+    while (uploads.length < n && Date.now() - t0 < ms) await sleep(50);
+    await until(`(() => { const b = ${BTN}; return b && !b.disabled; })()`);
+    return uploads.length >= n;
+  };
+  const dtap = (c) => js(`${SR}.querySelector('.layer [data-c="${c}"]').click()`);
+  const queue = () => js(`(() => { const q = ${SR}.querySelector(".queue"); return { show: q.classList.contains("show"), title: q.querySelector(".qh b").textContent,
+    count: q.querySelector(".qc").textContent, rows: [...q.querySelectorAll(".qr")].map((r) => r.querySelector(".n").textContent + "|" + r.querySelector(".s").textContent) }; })()`);
+  // 鼠标在画布 / 舞台上拖（会触发 pointer 事件）
+  const drag = async (sel, fx0, fy0, fx1, fy1) => {
+    const r = await js(`(() => { const e = ${SR}.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [e.left, e.top, e.width, e.height]; })()`);
+    const P = (fx, fy) => ({ x: r[0] + r[2] * fx, y: r[1] + r[3] * fy });
+    const a = P(fx0, fy0), b = P(fx1, fy1);
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", x: a.x, y: a.y, button: "left", clickCount: 1 });
+    for (let k = 1; k <= 6; k++) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: a.x + ((b.x - a.x) * k) / 6, y: a.y + ((b.y - a.y) * k) / 6, button: "left", buttons: 1 });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: b.x, y: b.y, button: "left", clickCount: 1 });
+    await sleep(100);
+  };
 
   // ---- 打开：盖上我们的编辑页 ----
   await open();
   let s = await st();
-  check("进提交页：盖上我们的编辑页，标题「提交作业」，卡片上写作业名", s && s.title === "提交作业" && s.ctx === "学唱《立春》", s);
+  check("进提交页：盖上我们的编辑页（不加自己的标题栏），卡片上写作业名，发送按钮是「提交」", s && s.ctx === "学唱《立春》" && s.fabLabel === "提交" &&
+    !(await js(`!!${SR}.querySelector(".top,.ttl")`)), s);
   check("什么都没写：发送是灰的，正文显示「写点什么吧…」，常用按钮是默认的", s && s.fab === "灰" && s.empty && s.quick.join() === "image,bold,italic,heading,ul,quote,link,undo", s);
   const look = await js(`(() => { const h = document.getElementById("zhgc-hw"), r = h.shadowRoot, b = h.getBoundingClientRect();
-    const fab = r.querySelector(".fab").getBoundingClientRect(), card = r.querySelector(".card").getBoundingClientRect();
+    const fab = r.querySelector(".send").getBoundingClientRect(), card = r.querySelector(".card").getBoundingClientRect();
     return { pos: getComputedStyle(h).position, w: b.width, h: b.height, fab: Math.round(fab.width), cardBottom: Math.round(card.bottom), cardW: Math.round(card.width) }; })()`);
-  check("样式生效：盖满整个页面，发送按钮是 52 的圆，工具卡片浮在底部", look && look.pos === "fixed" && look.w === 357 && look.h === 700 && look.fab === 52 && look.cardBottom === 688 && look.cardW === 333, look);
+  check("样式生效：盖满整个页面（跟着可见区域），发送按钮是 44 的圆，工具卡片浮在底部", look && look.pos === "fixed" && look.w === 357 && look.h === 700 && look.fab === 44 && look.cardBottom === 696 && look.cardW === 333, look);
   await shot("1-empty");
 
   // ---- 打字、加粗、标题 ----
@@ -202,7 +236,7 @@ try {
   check("向左移动两下再打字：插在光标处", s && /第X二行/.test(s.html), s && s.html);
   await tap('[data-act="editmenu"]');
   const grid = await js(`[...${SR}.querySelectorAll(".pop .g3 button")].map((b) => b.textContent)`);
-  check("「编辑」菜单：撤销、恢复、全选、复制、剪切、粘贴", grid.join() === "撤销,恢复,全选,复制,剪切,粘贴", grid);
+  check("「编辑」菜单：撤销、恢复、全选、复制、剪切、粘贴、清空、学校原页面", grid.join() === "撤销,恢复,全选,复制,剪切,粘贴,清空,学校原页面", grid);
   await shot("6-editmenu");
   await js(`${SR}.querySelector('.pop [data-g="undo"]').click()`);
   s = await st();
@@ -259,18 +293,33 @@ try {
   await js(`(() => { const s = ${SR}.getSelection(); s.selectAllChildren(${ED}); s.collapseToEnd(); })()`);
   await sleep(100);
   await setFiles([A, B, BIG]);
+  await sleep(200);
+  let d = await dlg();
+  check("选了三张：先出「上传图片确认」，1/3，压缩质量 85%", d && d.title === "上传图片确认" && d.pg === "1/3" && d.q === "85%", d);
+  check("写原始大小，算出压缩后大概多大", (await until(`/约 /.test(${SR}.querySelector(".layer .szl span").textContent)`)) && /^原始大小（3 张）：/.test((await dlg()).size), await dlg());
+  await shot("10-confirm");
+  await dtap("next");
+  check("点右边：翻到第 2 张", (await dlg()).pg === "2/3");
+  check("还没点上传：正文里没有图片", (await st()).imgs.length === 0);
+  await dtap("ok");
   await sleep(250);
   s = await st();
-  check("选了三张：插进正文，发送变灰，写「上传中」", s && s.imgs.length === 3 && s.fab === "灰" && /^上传中 0\/3/.test(s.stat), s);
+  check("点上传：插进正文，发送变灰", s && s.imgs.length === 3 && s.fab === "灰" && !(await dlg()), s);
   check("同时只传两张，第三张写「等待」", s && s.imgs.filter((t) => t === "等待").length === 1 && s.imgs.filter((t) => /%$/.test(t)).length === 2, s && s.imgs);
   check("图片上的百分比、× 不算进字数（是画上去的，不是文字）", s && /字$/.test(s.stat) && !/[%×]/.test(await js(`${ED}.textContent`)), s && s.stat);
+  let qu = await queue();
+  check("上面出上传队列：三行（名字、状态），0/3", qu.show && qu.count === "0/3" && qu.rows.length === 3 && /^(正在上传|正在准备)$/.test(qu.title) && qu.rows[2].startsWith("big.png|"), qu);
   await shot("2-uploading");
   check("全部传完", await until(`(() => { const b = ${BTN}; return b && !b.disabled; })()`), await st());
+  qu = await queue();
+  check("队列写「上传完成 3/3」", qu.title === "上传完成" && qu.count === "3/3", qu);
+  check("过一会儿队列自己收起", await until(`!${SR}.querySelector(".queue").classList.contains("show")`, 4000));
   s = await st();
   check("传完：图片上什么都不盖", s && s.imgs.join() === "done,done,done", s && s.imgs);
   check("上传带了登录凭证（cookie 里的）", uploads.length === 3 && uploads.every((u) => u.auth === "tok-123"), uploads);
   const big = uploads.find((u) => u.name.startsWith("big"));
-  check("大照片先压缩成 JPEG 再传（名字改成 .jpg）", big && big.name === "big.jpg" && big.type === "image/jpeg" && big.size < fs.statSync(BIG).size, big);
+  check("按 85% 压成 JPEG 再传（名字改成 .jpg）", big && big.name === "big.jpg" && big.type === "image/jpeg" && big.size < fs.statSync(BIG).size &&
+    uploads.every((u) => u.type === "image/jpeg"), uploads.map((u) => u.name + " " + u.type));
   await shot("2b-done");
 
   // ---- 删一张、提交 ----
@@ -278,14 +327,14 @@ try {
   s = await st();
   check("点图片上的 ×：删掉", s && s.imgs.length === 2, s && s.imgs);
   check("草稿存下来了（没交的内容）", await until(`!!localStorage.getItem("zhgc_hw_draft:A1")`, 3000));
-  await tap(".fab");
+  await tap(".send");
   await sleep(100);
-  check("点发送：转圈，不能再点", await js(`(() => { const b = ${BTN}; return b.disabled && !!b.querySelector(".spin"); })()`));
+  check("点发送：纸飞机飞走、转圈，不能再点", await js(`(() => { const b = ${BTN}; return b.disabled && b.classList.contains("fly"); })()`));
   const saved = await js("window.__saved[0]");
   check("交给学校页面的 saveEditor：带格式的正文 + 图片地址（按顺序），没有我们自己的东西",
     typeof saved === "string" && /font-weight: bold/.test(saved) && /<a href="http:\/\/example.com\/a">参考<\/a>/.test(saved) &&
-      saved.indexOf('<img src="https://ijx.cqpue.edu.cn/files/2-b.png" style="max-width:100%">') > 0 &&
-      saved.indexOf("3-big.jpg") > saved.indexOf("2-b.png") && !/zh-img|blob:|data-zh|contenteditable/.test(saved), saved);
+      saved.indexOf('<img src="https://ijx.cqpue.edu.cn/files/2-b.jpg" style="max-width:100%">') > 0 &&
+      saved.indexOf("3-big.jpg") > saved.indexOf("2-b.jpg") && !/zh-img|blob:|data-zh|contenteditable/.test(saved), saved);
   check("提交成功、学校页面返回上一页：我们的页面撤掉，草稿删掉",
     (await until(`!document.getElementById("zhgc-hw") && location.hash === "#/home"`)) && !(await js(`localStorage.getItem("zhgc_hw_draft:A1")`)));
 
@@ -300,28 +349,112 @@ try {
   await sleep(300);
   s = await st();
   check("草稿：离开再进来，没交的内容还在", s && /先写一半/.test(s.html) && s.fab === "亮", s);
-  await tap('[data-act="more"]');
-  await js(`[...${SR}.querySelectorAll(".pop .mi")].find((b) => b.textContent === "清空").click()`);
+  await tap('[data-act="editmenu"]');
+  await js(`${SR}.querySelector('.pop [data-g="clearall"]').click()`);
   await sleep(150);
   s = await st();
-  check("「⋯」→ 清空", s && s.empty && s.fab === "灰", s);
+  check("「编辑」→ 清空", s && s.empty && s.fab === "灰", s);
 
   // ---- 上传失败、点图片重试 ----
   uploadDelay = 100;
   await open();
   await setFiles([BAD, A]);
-  check("有一张没传上：红字写出来，发送是灰的", await until(`(() => { const r = document.getElementById("zhgc-hw").shadowRoot; return r.querySelector(".stat").textContent === "有 1 张没传上，点图片重试" && r.querySelector(".fab").disabled; })()`), await st());
+  await sleep(150);
+  await dtap("ok");
+  check("有一张没传上：红字写出来，发送是灰的", await until(`(() => { const r = document.getElementById("zhgc-hw").shadowRoot; return r.querySelector(".stat").textContent === "有 1 张没传上，点图片重试" && r.querySelector(".send").disabled; })()`), await st());
   s = await st();
   check("没传上的那张写「重试」", s && s.imgs[0] === "重试" && s.imgs[1] === "done", s && s.imgs);
+  qu = await queue();
+  check("队列写「有 1 张没传上」，那一行写「没传上，点这里重试」", qu.title === "有 1 张没传上" && qu.rows.some((r) => r.endsWith("没传上，点这里重试")), qu);
   await shot("9-fail");
   await js(`${ED}.querySelector(".zh-img").click()`);
   check("点它重试：传上了，可以发送", await until(`(() => { const b = ${BTN}; return b && !b.disabled; })()`), await st());
 
+  // ---- 压缩质量拉到 100%：传原图；确认框里去掉一张 ----
+  await open();
+  const before = uploads.length;
+  await setFiles([A, B]);
+  await sleep(150);
+  await dtap("drop");
+  d = await dlg();
+  check("确认框里点 ×：这张不传了，只剩一张（不显示翻页）", d && d.pg === "", d);
+  await js(`(() => { const r = ${SR}.querySelector('.layer input[type=range]'); r.value = 100; r.dispatchEvent(new Event("input")); })()`);
+  check("拉到 100%", (await dlg()).q === "100%");
+  await dtap("ok");
+  check("传的是原图（还是 PNG）", (await waitUploads(before + 1)) && uploads.length === before + 1 &&
+    uploads[before].name === "b.png" && uploads[before].type === "image/png", uploads.slice(before).map((u) => u.name + " " + u.type));
+
+  // ---- 隐私打码 ----
+  await setFiles([B]);
+  await sleep(150);
+  await dtap("mosaic");
+  await sleep(300);
+  check("点「隐私打码」：全屏，有画布、笔刷大小、撤销", await js(`(() => { const f = ${SR}.querySelector(".full"); return !!f && f.querySelector(".hd b").textContent === "隐私打码" &&
+    !!f.querySelector("canvas") && f.querySelectorAll("[data-z]").length === 3 && f.querySelector("[data-u]").disabled; })()`));
+  const px0 = await js(`(() => { const c = ${SR}.querySelector(".full canvas"); return [...c.getContext("2d").getImageData(Math.floor(c.width / 2), Math.floor(c.height / 2), 1, 1).data].join(); })()`);
+  await drag(".full canvas", 0.3, 0.5, 0.7, 0.5);
+  const px1 = await js(`(() => { const c = ${SR}.querySelector(".full canvas"); return [...c.getContext("2d").getImageData(Math.floor(c.width / 2), Math.floor(c.height / 2), 1, 1).data].join(); })()`);
+  check("手指涂过的地方变成马赛克（颜色变了），可以撤销", px0 !== px1 && !(await js(`${SR}.querySelector(".full [data-u]").disabled`)), { px0, px1 });
+  await shot("11-mosaic");
+  await js(`${SR}.querySelector(".full [data-u]").click()`);
+  const px2 = await js(`(() => { const c = ${SR}.querySelector(".full canvas"); return [...c.getContext("2d").getImageData(Math.floor(c.width / 2), Math.floor(c.height / 2), 1, 1).data].join(); })()`);
+  check("点撤销：变回原样", px2 === px0, { px0, px2 });
+  await drag(".full canvas", 0.2, 0.3, 0.8, 0.6);
+  await js(`${SR}.querySelector('.full [data-h="ok"]').click()`);
+  await sleep(300);
+  check("点完成：回到确认框，写「已编辑」", (await dlg()).edited);
+  const b2 = uploads.length;
+  await dtap("ok");
+  check("打过码的图按 JPEG 传", (await waitUploads(b2 + 1)) && uploads[b2] && uploads[b2].name === "b.jpg" && uploads[b2].type === "image/jpeg",
+    uploads.slice(b2).map((u) => u.name + " " + u.type));
+
+  // ---- 编辑图片：右转、裁剪 ----
+  await setFiles([A]);
+  await sleep(150);
+  await dtap("edit");
+  await sleep(300);
+  check("点「编辑图片」：全屏，向左转、向右转、还原", await js(`(() => { const f = ${SR}.querySelector(".full"); return !!f && f.querySelector(".hd b").textContent === "编辑图片" && f.querySelectorAll("[data-r]").length === 3; })()`));
+  await js(`${SR}.querySelector('.full [data-r="r"]').click()`);
+  await sleep(100);
+  await shot("12-crop");
+  const b3 = uploads.length;
+  await js(`${SR}.querySelector('.full [data-h="ok"]').click()`);
+  await sleep(300);
+  await dtap("ok");
+  await waitUploads(b3 + 1);
+  const sz = uploads[b3] && jpegSize(uploads[b3].body);
+  check("向右转一次：传上去的图变成竖的（120×90 → 90×120）", sz && sz.w === 90 && sz.h === 120, sz);
+  await setFiles([A]);
+  await sleep(150);
+  await dtap("edit");
+  await sleep(300);
+  await drag(".full .stage", 0.5, 0.5, 0.5, 0.5); // 先点一下（不动）
+  const box = await js(`(() => { const s = ${SR}.querySelector(".full .stage").getBoundingClientRect(), c = ${SR}.querySelector(".full .crop").getBoundingClientRect();
+    return [(c.right - 1 - s.left) / s.width, (c.bottom - 1 - s.top) / s.height, (c.left + c.width / 2 - s.left) / s.width, (c.top + c.height / 2 - s.top) / s.height]; })()`);
+  await drag(".full .stage", box[0], box[1], box[2], box[3]); // 右下角拖到中间
+  const b4 = uploads.length;
+  await js(`${SR}.querySelector('.full [data-h="ok"]').click()`);
+  await sleep(300);
+  await dtap("ok");
+  await waitUploads(b4 + 1);
+  const sz2 = uploads[b4] && jpegSize(uploads[b4].body);
+  check("拖右下角裁剪：传上去的图变小（大约一半）", sz2 && sz2.w >= 50 && sz2.w <= 70 && sz2.h >= 35 && sz2.h <= 55, sz2);
+
+  // ---- 键盘收着、焦点还在正文上时点按钮：不要把键盘叫出来；菜单不会因为页面大小变了被关掉 ----
+  await open();
+  await type("abc");
+  await js(`${SR}.querySelector('[data-act="cursor"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }))`);
+  check("键盘收着时按下卡片上的按钮：正文先失去焦点（不叫出键盘）", !(await js(`${SR}.activeElement === ${ED}`)));
+  await tap('[data-act="cursor"]');
+  await js(`window.dispatchEvent(new Event("resize"))`);
+  check("页面大小变了（键盘出来 / 收起）：菜单还开着", await js(`${SR}.querySelector(".pop").classList.contains("in")`));
+  await tap(".mask");
+
   // ---- 提交失败：按钮恢复 ----
   await open("fail=1");
   await type("只写字");
-  await tap(".fab");
-  check("提交失败（学校页面不转圈了、还停在这里）：发送恢复，可以再点", await until(`(() => { const b = ${BTN}; return b && !b.disabled && !b.querySelector(".spin"); })()`, 5000), await st());
+  await tap(".send");
+  check("提交失败（学校页面不转圈了、还停在这里）：发送恢复，可以再点", await until(`(() => { const b = ${BTN}; return b && !b.disabled && !b.classList.contains("fly"); })()`, 5000), await st());
   check("只写字也能交", /^<div>只写字<\/div>$|^只写字$/.test(await js("window.__saved[0]")), await js("window.__saved[0]"));
 
   // ---- 打回 / 保存过的：读回以前的内容；学校要「保存」 ----
@@ -330,17 +463,17 @@ try {
   s = await st();
   check("以前的内容：带格式填回去，图片算已经传好", s && /上次写的/.test(s.html) && /<b>第二行<\/b>/.test(s.html) && s.imgs.join() === "done", s);
   check("以前内容里的脚本属性去掉了", s && !/onerror/.test(s.html), s && s.html);
-  check("学校说要「保存」：标题「保存作业」，按钮是保存", s && s.title === "保存作业" && s.fabLabel === "保存" && s.fab === "亮", s);
-  await tap(".fab");
+  check("学校说要「保存」：按钮是保存", s && s.fabLabel === "保存" && s.fab === "亮", s);
+  await tap(".send");
   const saved2 = await js("window.__saved[0]");
   check("原样交回去：旧图片地址还在", typeof saved2 === "string" && saved2.indexOf('<img src="https://ijx.cqpue.edu.cn/files/old.jpg" style="max-width:100%">') >= 0 && !/onerror/.test(saved2), saved2);
 
   // ---- 「用学校原来的页面」 ----
   await open();
-  await tap('[data-act="more"]');
-  await js(`[...${SR}.querySelectorAll(".pop .mi")].find((b) => b.textContent === "用学校原来的页面").click()`);
+  await tap('[data-act="editmenu"]');
+  await js(`${SR}.querySelector('.pop [data-g="original"]').click()`);
   await sleep(900);
-  check("「⋯」→ 用学校原来的页面：撤掉，这次不再盖上", !(await js(`!!document.getElementById("zhgc-hw")`)));
+  check("「编辑」→ 学校原页面：撤掉，这次不再盖上", !(await js(`!!document.getElementById("zhgc-hw")`)));
 
   // ---- 不该换的 ----
   await open("atype=PREVIEW");
