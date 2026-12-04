@@ -20,7 +20,7 @@ const RE = {
 };
 
 // routes: { 接口名: (params) => {statusCode, data} 或 {fail} }
-async function run({ now, title = "学生课表查询（按学期）", stored = null, portal = JSON.stringify({ myPortal: { code: "P1", childPortalCode: "C1" } }), routes }) {
+async function run({ now, title = "学生课表查询（按学期）", stored = null, portal = JSON.stringify({ myPortal: { code: "P1", childPortalCode: "C1" } }), routes, patchOff = false }) {
   const fixed = new Date(now).getTime();
   const RealDate = Date;
   function FakeDate(...a) { return a.length ? new RealDate(...a) : new RealDate(fixed); }
@@ -50,6 +50,8 @@ async function run({ now, title = "学生课表查询（按学期）", stored = 
       },
     },
     re: RE,
+    // 补丁开关（ZhgcSwitch）；不给 plus 的时候 importClass 会出错，当成开着
+    plus: patchOff ? { android: { importClass: () => ({ enabled: () => false }), runtimeMainActivity: () => ({}) } } : undefined,
     Yi: (p) => Object.assign({}, p, { userType: "STUDENT" }),
     go: () => "NONCE",
     mo: (d, ts, nc, sec) => `SIGN(${Object.keys(d).sort().join("+")})`,
@@ -120,6 +122,9 @@ check("寒假：按最近一行往后推（22）", JSON.stringify(weeks(r)) === 
 
 r = await run({ now: "2026-12-03T15:00", title: "教务系统首页", routes: { getComponentList: cards("S") } });
 check("标题里没有“课表”就什么都不做", r.sent.length === 0 && r.reqs.length === 0, JSON.stringify(r.sent));
+
+r = await run({ now: "2026-12-03T15:00", patchOff: true, routes: { getComponentList: cards("SCH9") } });
+check("补丁开关关着：不向校历要周次，也不给网页发消息", r.reqs.length === 0 && r.sent.length === 0, JSON.stringify(r));
 
 console.log(bad ? `\n${bad} 项失败` : "\n全部通过");
 process.exit(bad ? 1 : 0);

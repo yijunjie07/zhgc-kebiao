@@ -23,6 +23,16 @@
     return-void
 
     :cond_0
+    # 补丁开关关着（我的 → 关于 → 补丁功能）：不注入，课表页就是学校原来的样子
+    invoke-static {p0}, Lcom/zhgc/kebiao/ZhgcSwitch;->enabled(Landroid/webkit/WebView;)Z
+
+    move-result v0
+
+    if-nez v0, :cond_zhgc_on
+
+    return-void
+
+    :cond_zhgc_on
     :try_start_0
     sget-object v0, Luts/sdk/modules/appWebview/SchedulePatch;->cachedJs:Ljava/lang/String;
 

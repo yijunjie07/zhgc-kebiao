@@ -656,7 +656,7 @@
 .end method
 
 .method private static hex([B)Ljava/lang/String;
-    .locals 5
+    .locals 4
 
     .line 189
     new-instance v0, Ljava/lang/StringBuilder;
@@ -690,17 +690,15 @@
 
     invoke-virtual {v0, v2}, Ljava/lang/StringBuilder;->append(C)Ljava/lang/StringBuilder;
 
-    move-result-object v2
+    aget-byte v2, p0, v1
 
-    aget-byte v4, p0, v1
+    and-int/lit8 v2, v2, 0xf
 
-    and-int/lit8 v4, v4, 0xf
+    invoke-static {v2, v3}, Ljava/lang/Character;->forDigit(II)C
 
-    invoke-static {v4, v3}, Ljava/lang/Character;->forDigit(II)C
+    move-result v2
 
-    move-result v3
-
-    invoke-virtual {v2, v3}, Ljava/lang/StringBuilder;->append(C)Ljava/lang/StringBuilder;
+    invoke-virtual {v0, v2}, Ljava/lang/StringBuilder;->append(C)Ljava/lang/StringBuilder;
 
     add-int/lit8 v1, v1, 0x1
 
@@ -759,9 +757,7 @@
 
     invoke-virtual {v1, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
-    move-result-object p0
-
-    invoke-virtual {p0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+    invoke-virtual {v1}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
 
     move-result-object p0
 

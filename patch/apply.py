@@ -5,12 +5,13 @@
 
 做这几件事（重复执行没关系，已经打过的会先去掉再重打）：
   1. assets/schedule_beautify.js        课表页面（复制 patch/schedule_beautify.js）
-  2. smali*/.../SchedulePatch.smali     注入器；并在 MyWebViewClient.onPageFinished 里调用它
+  2. smali*/.../SchedulePatch.smali     注入器；并在 MyWebViewClient.onPageFinished 里调用它；
+                                        patch/smali/ 里我们的 Java 类（补丁开关 ZhgcSwitch、增量更新 ZhgcDelta）
   3. packagesWebpage/webPage/webPage.js 网页标题事件后面插 patch/webpage_week.js（向校历要本周）
   4. app-service.js                     一键更新（只在设置了环境变量 UPDATE_URL 时）：
                                         最前面插 patch/app_update.js，「关于」页的版本行和「检查更新」接上它；
-                                        这次打包的地址、版本号、打包编号写在 www/zhgc-patch.json（app-service.js 不用每次都变）；
-                                        再把 patch/smali/ 里增量更新用的 Java 类（ZhgcDelta）放进 smali
+                                        「检查更新」下面加一行「补丁功能」开关；
+                                        这次打包的地址、版本号、打包编号写在 www/zhgc-patch.json（app-service.js 不用每次都变）
                                         （PATCH_SEMVER / PATCH_PRE / PATCH_BUILD / PATCH_VER：版本号、是不是测试版、
                                          打包编号、显示用的版本，build.sh 会设置）
 
@@ -40,6 +41,13 @@ ABOUT_CLICK = 'showModal:()=>{n.value.open("about")}'
 ABOUT_CLICK_NEW = 'showModal:()=>{typeof __YHKJ_UPD__!=="undefined"?__YHKJ_UPD__.click(o):n.value.open("about")}'
 ABOUT_MOUNT = 'o.versionName=e.appWgtVersion,'
 ABOUT_MOUNT_NEW = 'o.versionName=e.appWgtVersion,typeof __YHKJ_UPD__!=="undefined"&&__YHKJ_UPD__.mount(o),'
+# 「检查更新」那一行后面加「补丁功能」开关（写法照抄 App 自己别的页面里的 switch）
+ABOUT_ROW = '"检查更新"),e.createElementVNode("view",{class:"iconfont icon-liebiaoyoujiantou-16",style:{color:"#D8D8D8"}})])'
+ABOUT_ROW_NEW = (ABOUT_ROW + ',e.createElementVNode("view",{class:"flex flex-sb flex-vc aboutApp-custom-box"'
+                 '+("YES"===o.NOT_IMPLEMENTS_ABILITY_ENABLE_STATUS?" aboutApp-custom-box-border":"")},'
+                 '[e.createElementVNode("view",{class:"aboutApp-custom-box-font"},"补丁功能"),'
+                 'e.createElementVNode("switch",{checked:o.zhgcOn!==!1,style:{transform:"scale(0.7)"},'
+                 'onChange:x=>{typeof __YHKJ_UPD__!=="undefined"&&__YHKJ_UPD__.toggle(o,x.detail.value)}},null,40,["checked","onChange"])])')
 UPD_START = "/*YHKJ-UPD-START*/"
 UPD_END = "/*YHKJ-UPD-END*/\n"
 
@@ -84,6 +92,7 @@ def patch_smali(root):
         fail(f"MyWebViewClient.smali 里 onPageFinished 的 invoke-super 出现 {text.count(SMALI_ANCHOR)} 次（应该 1 次）")
     write(client, text.replace(SMALI_ANCHOR, SMALI_ANCHOR + SMALI_CALL))
     print("  ✓ " + os.path.relpath(client, root) + "（onPageFinished 调用 SchedulePatch.inject）")
+    copy_java_smali(os.path.join(root, os.path.relpath(client, root).split(os.sep)[0]))
 
 
 def load_week_snippet():
@@ -114,7 +123,7 @@ def patch_app_update(root):
     text = read(path)
     # 先去掉以前打过的
     text = re.sub(re.escape(UPD_START) + r".*?" + re.escape(UPD_END), "", text, flags=re.S)
-    text = text.replace(ABOUT_CLICK_NEW, ABOUT_CLICK).replace(ABOUT_MOUNT_NEW, ABOUT_MOUNT)
+    text = text.replace(ABOUT_CLICK_NEW, ABOUT_CLICK).replace(ABOUT_MOUNT_NEW, ABOUT_MOUNT).replace(ABOUT_ROW_NEW, ABOUT_ROW)
 
     url = os.environ.get("UPDATE_URL", "").strip()
     info_json = os.path.join(os.path.dirname(path), "zhgc-patch.json")
@@ -136,7 +145,7 @@ def patch_app_update(root):
         fail(f"PATCH_SEMVER 不对：{semver!r}（版本号，build.sh 从 VERSION 读）")
     pre = "1" if os.environ.get("PATCH_PRE", "").strip() == "1" else "0"
     ver = os.environ.get("PATCH_VER", "").strip() or "v" + semver
-    for anchor in (ABOUT_CLICK, ABOUT_MOUNT):
+    for anchor in (ABOUT_CLICK, ABOUT_MOUNT, ABOUT_ROW):
         if text.count(anchor) != 1:
             fail(f"app-service.js 里「关于」页的 {anchor} 出现 {text.count(anchor)} 次（应该 1 次）")
 
@@ -144,17 +153,14 @@ def patch_app_update(root):
     write(os.path.join(os.path.dirname(path), "zhgc-patch.json"),
           json.dumps({"url": url, "build": int(build), "semver": semver, "pre": pre == "1", "ver": ver},
                      ensure_ascii=False) + "\n")
-    text = text.replace(ABOUT_CLICK, ABOUT_CLICK_NEW).replace(ABOUT_MOUNT, ABOUT_MOUNT_NEW)
+    text = text.replace(ABOUT_CLICK, ABOUT_CLICK_NEW).replace(ABOUT_MOUNT, ABOUT_MOUNT_NEW).replace(ABOUT_ROW, ABOUT_ROW_NEW)
     write(path, UPD_START + src.rstrip() + "\n" + UPD_END + text)
-    print("  ✓ " + os.path.relpath(path, root) + f"（一键更新：{url}，补丁 {ver}）")
-    copy_delta_smali(root)
+    print("  ✓ " + os.path.relpath(path, root) + f"（一键更新 + 补丁开关：{url}，补丁 {ver}）")
 
 
-def copy_delta_smali(root):
-    """增量更新：手机上还原 APK 的 Java 类（patch/smali/，由 dev/make-delta-smali.sh 从 patch/delta/ 生成），
-    放进注入器所在的那个 smali 目录（classes3，离 dex 上限还远）。"""
-    hits = glob.glob(os.path.join(root, "smali*", "uts", "sdk", "modules", "appWebview", "MyWebViewClient.smali"))
-    smali_root = os.path.join(root, os.path.relpath(hits[0], root).split(os.sep)[0])
+def copy_java_smali(smali_root):
+    """我们的 Java 类（patch/smali/，由 dev/make-smali.sh 从 patch/java/ 生成：补丁开关、增量更新），
+    放进注入器所在的那个 smali 目录（classes3，离 dex 上限还远）。注入器要用补丁开关，所以每次都放。"""
     src = os.path.join(HERE, "smali")
     n = 0
     for dirpath, _, files in os.walk(src):
@@ -166,8 +172,8 @@ def copy_delta_smali(root):
                 shutil.copyfile(os.path.join(dirpath, f), dst)
                 n += 1
     if n == 0:
-        fail("patch/smali/ 里没有 smali（先运行 dev/make-delta-smali.sh）")
-    print(f"  ✓ {os.path.basename(smali_root)}/com/zhgc/kebiao/（增量更新，{n} 个类）")
+        fail("patch/smali/ 里没有 smali（先运行 dev/make-smali.sh）")
+    print(f"  ✓ {os.path.basename(smali_root)}/com/zhgc/kebiao/（补丁开关、增量更新，{n} 个类）")
 
 
 def main():

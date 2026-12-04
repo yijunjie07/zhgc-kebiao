@@ -13,12 +13,18 @@ const SRC = fs.readFileSync(path.join(ROOT, "patch/app_update.js"), "utf8");
 // mine: 手机上装的包 {semver, pre}；server: latest.json / test/latest.json 的返回（函数可以按地址分开）
 // dl: 下载结果 {status, size, hold: 不回调（还在下载）}，写成函数可以按地址分开；install: "ok" | "fail"
 // delta: 增量更新用的 Java 类 {sha: 已装 APK 的指纹, statuses: 还原时 status() 依次返回的值, missing: 拿不到这个类}
-function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files = [], delta = null }) {
+// sw: 补丁开关 {on: 现在开没开, failSet: 存不上}
+function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files = [], delta = null, sw = null }) {
   const semver = mine.semver || "1.0.0";
   // 跟 patch/apply.py 写的 www/zhgc-patch.json 一样（mine.noInfo：读不到这个文件）
   const infoJson = JSON.stringify({ url: BASE, build: BUILD, semver, pre: !!mine.pre, ver: "v" + semver + (mine.pre ? " 测试版" : "") });
   const src = SRC;
-  const log = { requests: [], downloads: [], installs: [], removed: [], shown: [], hashed: [], applied: [] };
+  const log = { requests: [], downloads: [], installs: [], removed: [], shown: [], hashed: [], applied: [], sets: [] };
+  let swOn = sw ? sw.on !== false : true;
+  const Switch = {
+    enabled: () => swOn,
+    set: (ctx, on) => { log.sets.push(on); if (sw.failSet) return false; swOn = on; return true; },
+  };
   const statuses = delta && delta.statuses ? delta.statuses.slice() : ["ok"];
   let hashedSha = "";
   const Delta = {
@@ -62,10 +68,11 @@ function setup({ server, mine = {}, dl = { status: 200 }, install = "ok", files 
           else fail({ message: "签名不一致" });
         },
       },
-      android: delta ? {
+      android: delta || sw ? {
         importClass(name) {
-          if (delta.missing || name !== "com.zhgc.kebiao.ZhgcDelta") throw new Error("class not found");
-          return Delta;
+          if (name === "com.zhgc.kebiao.ZhgcSwitch" && sw) return Switch;
+          if (name === "com.zhgc.kebiao.ZhgcDelta" && delta && !delta.missing) return Delta;
+          throw new Error("class not found");
         },
         runtimeMainActivity: () => ({}),
         invoke: (obj, m) => (m === "getPackageCodePath" ? "/data/app/com.yhkj.gcxy/base.apk" : null),
@@ -286,6 +293,43 @@ const sizes = (u) => ({ status: 200, size: u.endsWith(".zdelta") ? (u.includes("
   upd.mount(o);
   upd.click(o);
   check("读不到 zhgc-patch.json：版本行写出来，不去检查更新", o.versionName === "7.09.0202 · 读不到补丁版本" && log.requests.length === 0, { v: o.versionName, r: log.requests });
+}
+
+// ---- 补丁开关 ----
+{
+  const { upd, page } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND) });
+  const o = page();
+  upd.mount(o);
+  check("开关：旧的包没有开关类 → 当成开着", o.zhgcOn === true, o.zhgcOn);
+}
+{
+  const { upd, page } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), sw: { on: false } });
+  const o = page();
+  upd.mount(o);
+  check("开关：打开关于页时读出现在的状态（关着）", o.zhgcOn === false, o.zhgcOn);
+}
+{
+  const { upd, log, page } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), sw: { on: true } });
+  const o = page();
+  upd.mount(o);
+  upd.toggle(o, false);
+  check("开关：关掉 → 存下来，版本行写出来", JSON.stringify(log.sets) === "[false]" && o.zhgcOn === false && o.versionName === ME + " · 补丁已关闭，课表页是学校原来的样子", { s: log.sets, on: o.zhgcOn, v: o.versionName });
+  upd.toggle(o, true);
+  check("开关：再打开", JSON.stringify(log.sets) === "[false,true]" && o.zhgcOn === true && o.versionName.endsWith("· 补丁已打开，重新进课表页生效"), { s: log.sets, v: o.versionName });
+}
+{
+  const { upd, page } = setup({ server: both(rel("1.0.0", BUILD), NOTFOUND), sw: { on: true, failSet: true } });
+  const o = page();
+  upd.mount(o);
+  upd.toggle(o, false);
+  check("开关：没存上 → 拨回去，写出来", o.zhgcOn === true && o.versionName.endsWith("· 开关没存上"), { on: o.zhgcOn, v: o.versionName });
+}
+{
+  const { upd, log, page } = setup({ server: both(rel("1.2.0", BUILD + 1), NOTFOUND), sw: { on: false } });
+  const o = page();
+  upd.mount(o);
+  upd.click(o);
+  check("开关关着：照样能检查更新、下载安装", log.downloads.length === 1 && log.installs.length === 1, log.downloads);
 }
 
 console.log(failed ? `\n${failed} 项失败` : "\n全部通过");

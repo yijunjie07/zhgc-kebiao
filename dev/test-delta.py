@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""测增量补丁：server/zdelta.py（生成、Python 还原）和 patch/delta/ZhgcDelta.java（手机上还原用的）。
+"""测增量补丁：server/zdelta.py（生成、Python 还原）和 patch/java/ZhgcDelta.java（手机上还原用的）。
 
 用法：python3 dev/test-delta.py [旧.apk 新.apk]
   不带参数：用自己造的 zip 测各种情况；有 javac 的话 Java 也测一遍，再看 patch/smali/ 是不是最新的
@@ -82,7 +82,8 @@ for what, bad_old, bad_patch in (("补丁被改了一个字节", o, p[:len(p) //
 if shutil.which("javac") and shutil.which("java"):
     t = tempfile.mkdtemp()
     try:
-        subprocess.run(["javac", "-nowarn", "-encoding", "UTF-8", "-d", t, os.path.join(ROOT, "patch/delta/ZhgcDelta.java")],
+        # ZhgcDelta 只用 Java 自带的类，电脑上的 java 就能跑
+        subprocess.run(["javac", "-nowarn", "-encoding", "UTF-8", "-d", t, os.path.join(ROOT, "patch/java/ZhgcDelta.java")],
                        check=True, capture_output=True)
 
         def jrun(o, p):
@@ -105,13 +106,13 @@ if shutil.which("javac") and shutil.which("java"):
     if shutil.which("apktool"):
         snap = tempfile.mkdtemp()
         shutil.copytree(os.path.join(ROOT, "patch/smali"), os.path.join(snap, "smali"))
-        r = subprocess.run([os.path.join(ROOT, "dev/make-delta-smali.sh")], capture_output=True, text=True)
+        r = subprocess.run([os.path.join(ROOT, "dev/make-smali.sh")], capture_output=True, text=True)
         same = r.returncode == 0 and subprocess.run(["diff", "-r", os.path.join(snap, "smali"), os.path.join(ROOT, "patch/smali")],
                                                     capture_output=True).returncode == 0
         if not same and r.returncode == 0:
             shutil.rmtree(os.path.join(ROOT, "patch/smali"))
             shutil.copytree(os.path.join(snap, "smali"), os.path.join(ROOT, "patch/smali"))
-        check("patch/smali/ 跟 ZhgcDelta.java 对得上（不对就运行 dev/make-delta-smali.sh 再提交）", same, r.stderr[-300:])
+        check("patch/smali/ 跟 patch/java/ 对得上（不对就运行 dev/make-smali.sh 再提交）", same, r.stderr[-300:])
         shutil.rmtree(snap)
 else:
     print("- 没有 javac，跳过 Java 的测试")
