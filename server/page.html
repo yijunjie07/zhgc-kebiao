@@ -140,6 +140,7 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
       if (p) {
         html += row("版本", esc(p.version));
         html += row("打包时间", esc(String(p.time || "").slice(5, 16)));
+        if (p.app_version) html += row("学校 App", "V" + esc(p.app_version));
         if (p.message) html += row("内容", esc(p.message));
         var ps = p.patch_sizes || [];
         html += row("增量更新", ps.length ? "从 " + ps.length + " 个旧版本更新只要下 " + size(ps[0]) + (ps[ps.length - 1] > ps[0] * 1.5 ? "～" + size(ps[ps.length - 1]) : "") : '<span class="k">没有旧版本可以增量</span>');
@@ -160,21 +161,65 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     $("channels").innerHTML = html;
   }
 
+  function verNum(v) { return String(v || "").replace(/^[Vv]/, ""); }
+  var promoteErr = "";  // 「用新版发正式版」没成功的原因（页面会一直重画，记在这里）
+
   function renderServer() {
     var school = st.school_version || "", base = st.base_version || "";
-    var schoolCell = esc(school || "没问到");
-    if (school && base && school.replace(/^[Vv]/, "") !== base) schoolCell = '<span class="warn">' + esc(school) + "（有新版本）</span>";
+    var nb = st.next_base || {};
     var html = "";
     html += row("已运行", span(nowS() - st.started));
     html += row("代码", esc(st.repo), "mono");
     html += row("检查间隔", "每 " + span(st.poll));
-    html += row("打包用的学校 App", esc(base || "还没打过"));
-    html += row("学校官网最新", schoolCell);
+    html += row("正式版用的学校 App", base ? "V" + esc(verNum(base)) : "还没打过");
+    html += row("学校官网最新", esc(school || "没问到"), school && base && verNum(school) !== verNum(base) ? "warn" : "");
     html += row("磁盘剩余", size(st.disk_free) || "未知");
-    if (school && base && school.replace(/^[Vv]/, "") !== base) {
-      html += '<div class="line">学校 App 出了新版本。补丁可能要跟着改；改好以后删掉服务器上的 data/base.apk，再点「马上检查」，就会用新版重新打包。</div>';
+    // 学校出了新版本：先用它打测试版，确认了再发正式版
+    if (nb.version) {
+      var v = esc(nb.version);
+      if (nb.status === "ready") {
+        html += '<div class="line warn">学校 App 新版本 ' + v + ' 已经打了测试版。手机上装测试版试一下，没问题再点：</div>' +
+          '<div class="acts"><button class="btn" id="promote" type="button">用新版发正式版</button><span class="k">' + esc(promoteErr) + "</span></div>";
+      } else if (nb.status === "failed") {
+        html += '<div class="line bad">学校 App 新版本 ' + v + ' 打包失败，补丁要跟着改（看测试版的打包日志）。正式版还用 V' + esc(verNum(base)) + '。</div>';
+      } else if (nb.status === "building") {
+        html += '<div class="line warn">学校 App 出了新版本 ' + v + '，正在用它打测试版</div>';
+      } else {
+        html += '<div class="line warn">学校 App 出了新版本 ' + v + '，等着用它打测试版</div>';
+      }
+    } else if (school && base && verNum(school) !== verNum(base)) {
+      html += '<div class="line">学校官网的版本跟正式版用的不一样，过一会儿会自动下载新版来打测试版。</div>';
     }
+    var keep = $("server").querySelector("#promote");
+    if (keep && keep.dataset.armed && nb.status === "ready") return;  // 正在等确认，别重画把按钮弄没了
     $("server").innerHTML = html;
+    var btn = $("server").querySelector("#promote");
+    if (btn) btn.addEventListener("click", promoteClick);
+  }
+
+  // 「用新版发正式版」：点两次才算（第一次变成「再点一次确认」，5 秒内不点就恢复）
+  function promoteClick() {
+    var btn = this;
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = "1";
+      btn.textContent = "再点一次确认";
+      setTimeout(function () { if (btn.dataset.armed === "1") { delete btn.dataset.armed; btn.textContent = "用新版发正式版"; } }, 5000);
+      return;
+    }
+    btn.dataset.armed = "2";
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spin"></span>换成新版';
+    var x = new XMLHttpRequest();
+    x.open("POST", "promote");
+    x.setRequestHeader("Accept", "application/json");
+    x.onloadend = function () {
+      var r = {};
+      try { r = JSON.parse(x.responseText); } catch (e) {}
+      promoteErr = r.ok ? "" : (r.error || "没成功，再试一次");
+      delete btn.dataset.armed;
+      load();
+    };
+    x.send();
   }
 
   function render() {

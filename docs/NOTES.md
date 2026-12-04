@@ -88,14 +88,16 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 
 ## App 更新以后
 
-1. 从手机导出新的 `base.apk`（或者让服务器从学校官网下），运行 `./build.sh`。
+服务器每小时问一次学校官网，出了新版本会自己下载、先用它打测试版（正式版不动），打好了在服务器首页点「用新版发正式版」才换，见 [server/README.md](../server/README.md)。测试版打包失败，就是补丁要跟着改：
+
+1. 从手机导出新的 `base.apk`（或者从学校官网下），运行 `./build.sh`。
 2. `apply.py` 报「出现 0 次」时，用 `build/decoded/` 里新解包出来的文件找新的插入位置，改 `apply.py` 里对应的常量：
    - **smali**（`SMALI_ANCHOR`）：`smali*/uts/sdk/modules/appWebview/MyWebViewClient.smali` 里 `onPageFinished` 开头的 `invoke-super`。
    - **webPage.js**（`WEB_ANCHOR`）：搜 `getEvaluateData(`，里面处理 `i.name==="title"` 的那段（会调 `uni.setNavigationBarTitle`）。
    - **app-service.js**（`ABOUT_CLICK`、`ABOUT_MOUNT`、`ABOUT_ROW`）：搜 `aboutApp-version`，找关于页组件里的 `showModal`、`o.versionName=e.appWgtVersion` 和「检查更新」那一行。
 3. 压缩后的变量名可能变，要同步改功能的 `webpage_title` 代码（课表的 `app_week.js`，见 [schedule.md](schedule.md)「App 校历这条链路」）。
 4. `./dev/test-all.sh` 跑通（`dev/core/test-apply.py` 会拿新解包的 App 检查每个插入点），再装手机看课表「调试信息」里的 App 诊断。
-5. 学校 App 升级后，旧补丁的一键更新装不了新版（新版要用新的原版 APK 重新打包），手动装一次新打的包。
+5. 改好推到 `test` 分支，服务器用新版的学校 App 再打一次测试版。手机上一键更新照样能装（签名没变，学校的版本号更大），只是要下载整个安装包。
 
 ## 调试
 

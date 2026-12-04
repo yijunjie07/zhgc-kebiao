@@ -49,7 +49,9 @@ BASE_API = os.environ.get("BASE_API", "https://i.cqpue.edu.cn/business-center-fr
 BUILD_TOOLS = os.environ.get("BUILD_TOOLS", "/usr/bin")
 
 KEYSTORE = os.path.join(DATA, "local-patch.keystore")
-BASE_APK = os.path.join(DATA, "base.apk")
+BASE_APK = os.path.join(DATA, "base.apk")        # 正式版用的学校原版 APK
+NEXT_APK = os.path.join(DATA, "base-next.apk")   # 学校出的新版本：先用它打测试版，确认了再换成正式版用的
+SCHOOL_CHECK = int(os.environ.get("SCHOOL_CHECK_SECONDS", "3600"))  # 多久问一次学校官网的版本
 REPO = os.path.join(DATA, "repo")
 WWW = os.path.join(DATA, "www")
 LOGS = os.path.join(DATA, "logs")
@@ -70,7 +72,10 @@ STARTED = time.time()
 # net：连不上 GitHub 的情况 {count: 连续几次, since: 从什么时候开始}；last_ok_ts：上次连上 GitHub 的时间
 state = {"channels": {}, "last_check": "", "last_check_ts": 0, "next_check": 0, "last_result": "", "error": "",
          "phase": "", "phase_since": 0, "building": "", "base_version": "", "school_version": "",
-         "net": {}, "last_ok_ts": 0}
+         "net": {}, "last_ok_ts": 0,
+         "base_sha": "", "apk_versions": {}, "next_base": {}}
+# base_sha：正式版用的原版 APK 的 SHA-256；apk_versions：原版 APK 的 SHA-256 → 版本号（打包时从解包结果读）；
+# next_base：学校出的新版本 {version, sha, since}，有它的时候测试版用它打
 results = []  # 这一轮检查做了什么，检查完写进 state["last_result"]
 
 
@@ -179,25 +184,19 @@ def fetch_json(url):
         return json.load(r)
 
 
-def ensure_base():
-    """没有 base.apk 就从学校官网的下载接口下载；顺便记下学校最新的版本号（6 小时问一次）。"""
-    have = os.path.isfile(BASE_APK)
-    if have and time.time() - state.get("school_checked", 0) < 6 * 3600:
-        return
-    state["school_checked"] = time.time()  # 成功失败都隔 6 小时再问，别老去敲学校的服务器
-    try:
-        info = fetch_json(BASE_API).get("content") or {}
-        state["school_version"] = str(info.get("version") or "")
-    except Exception as e:  # 学校接口连不上不影响打包
-        info = {}
-        log(f"学校版本接口：{e}")
-    if have:
-        return
-    url = info.get("androidUrl")
-    if not url:
-        raise RuntimeError("没有 /data/base.apk，学校官网接口也没拿到下载地址。把原版 APK 放到 data/base.apk")
-    log(f"下载学校原版 APK {state['school_version']}：{url}")
-    tmp = BASE_APK + ".tmp"
+def ver_tuple(v):
+    """'V7.09.0202' / '7.09.0202' → (7, 9, 202)，比新旧用。"""
+    nums = re.findall(r"\d+", str(v or ""))
+    return tuple(int(n) for n in nums)
+
+
+def base_version():
+    """正式版用的学校 App 版本（打过包才知道）。"""
+    return state.get("apk_versions", {}).get(state.get("base_sha", ""), "") or state.get("base_version", "")
+
+
+def download_apk(url, dest):
+    tmp = dest + ".tmp"
     req = urllib.request.Request(url, headers={"User-Agent": "zhgc-update"})
     with urllib.request.urlopen(req, timeout=300) as r, open(tmp, "wb") as f:
         shutil.copyfileobj(r, f)
@@ -205,7 +204,79 @@ def ensure_base():
         if f.read(2) != b"PK":
             os.remove(tmp)
             raise RuntimeError("下载的原版 APK 不对（不是 zip 文件）")
-    os.replace(tmp, BASE_APK)
+    os.replace(tmp, dest)
+
+
+def ensure_base():
+    """没有 base.apk 就从学校官网的下载接口下载。每 SCHOOL_CHECK 秒问一次学校最新的版本：
+    比正式版用的新，就下载成 base-next.apk，测试版用它打；在首页点「用新版发正式版」才换成正式版用的。"""
+    have = os.path.isfile(BASE_APK)
+    if have and time.time() - state.get("school_checked", 0) < SCHOOL_CHECK:
+        return
+    state["school_checked"] = time.time()  # 成功失败都隔一会儿再问，别老去敲学校的服务器
+    try:
+        info = fetch_json(BASE_API).get("content") or {}
+        state["school_version"] = str(info.get("version") or "")
+    except Exception as e:  # 学校接口连不上不影响打包
+        info = {}
+        log(f"学校版本接口：{e}")
+    url = info.get("androidUrl")
+    if not have:
+        if not url:
+            raise RuntimeError("没有 /data/base.apk，学校官网接口也没拿到下载地址。把原版 APK 放到 data/base.apk")
+        log(f"下载学校原版 APK {state['school_version']}：{url}")
+        download_apk(url, BASE_APK)
+        return
+    school, cur = ver_tuple(state.get("school_version")), ver_tuple(base_version())
+    nb = state.get("next_base") or {}
+    if not school or not cur:
+        return  # 还不知道正式版用的是哪个版本（还没打过包），先不动
+    if school <= cur:
+        if nb:
+            clear_next()  # 官网又不比正式版新了（比如已经换过了）
+        return
+    if nb and ver_tuple(nb.get("version")) == school and os.path.isfile(NEXT_APK):
+        return  # 这个新版本已经下过了
+    if not url:
+        return
+    log(f"学校 App 出了新版本 {state['school_version']}（正式版用的是 {base_version()}），下载下来打测试版")
+    try:
+        download_apk(url, NEXT_APK)
+    except Exception as e:
+        log(f"下载学校 App 新版本失败，过一会儿再试：{e}")
+        state["school_checked"] = 0
+        return
+    state["next_base"] = {"version": state["school_version"], "sha": sha256_file(NEXT_APK), "since": time.time()}
+    results.append(f"学校 App 出了新版本 {state['school_version']}，用它打测试版")
+
+
+def clear_next():
+    if os.path.exists(NEXT_APK):
+        os.remove(NEXT_APK)
+    state["next_base"] = {}
+
+
+def promote():
+    """首页点了「用新版发正式版」：新版的学校 App 换成正式版用的，下一轮正式版用它重新打。返回出错的原因（空 = 好了）。"""
+    nb = state.get("next_base") or {}
+    c = state["channels"].get("test", {})
+    if not nb or not os.path.isfile(NEXT_APK):
+        return "没有新版的学校 App"
+    if state.get("phase") == "building":
+        return "正在打包，等打完再点"
+    if state.get("phase"):
+        return "正在检查，等一下再点"  # 检查的时候可能马上要用 base-next.apk 打包，别在这时候挪走
+    if c.get("base") != nb.get("sha") or c.get("error") or not published("test"):
+        return "测试版还没用新版打好"
+    os.replace(NEXT_APK, BASE_APK)
+    state["base_sha"] = nb["sha"]  # 马上记上，不然下一轮问学校时还以为正式版是旧版本，又下载一遍
+    state.setdefault("apk_versions", {}).setdefault(nb["sha"], nb.get("version", ""))
+    state["next_base"] = {}
+    log(f"学校 App {nb.get('version')} 换成正式版用的了")
+    force_recheck()
+    save_state()
+    wake.set()
+    return ""
 
 
 def remote_heads():
@@ -274,7 +345,7 @@ def short_error(out):
     return "\n".join(keep[-3:]) or "（没有输出）"
 
 
-def build(ch, branch, sha, fp, done):
+def build(ch, branch, sha, fp, done, base_file=None):
     """打包已经 checkout 好的 sha。打完（成功或失败）才把 done（head、base、env）记下来：
     打包时服务器重启了，下次还会再打。"""
     c = chan(ch)
@@ -287,7 +358,7 @@ def build(ch, branch, sha, fp, done):
         env = dict(os.environ, UPDATE_URL=PUBLIC_URL, KEYSTORE=KEYSTORE, KS_ALIAS=KS_ALIAS, KS_PASS=KS_PASS,
                    BUILD_TOOLS=BUILD_TOOLS, ZHGC_CONF="/nonexistent",
                    PATCH_LABEL="测试版" if ch == "test" else "")
-        p = subprocess.run(["bash", "build.sh", BASE_APK], cwd=REPO, env=env, stdout=subprocess.PIPE,
+        p = subprocess.run(["bash", "build.sh", base_file or BASE_APK], cwd=REPO, env=env, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, text=True, timeout=1800)
         with open(logfile, "w", encoding="utf-8") as f:
             f.write(p.stdout)
@@ -301,13 +372,15 @@ def build(ch, branch, sha, fp, done):
             info = json.load(f)
         if info.get("update_url") != PUBLIC_URL or info.get("sha256") != sha256_file(apk) or not APK_RE.fullmatch(info.get("apk", "")):
             raise RuntimeError("打出来的 latest.json 跟 APK / PUBLIC_URL 对不上，不发布")
-        publish(ch, info, apk, branch, sha)
         try:
             with open(os.path.join(REPO, "build", "decoded", "apktool.yml"), encoding="utf-8") as f:
                 m = re.search(r"versionName:\s*'?([\w.]+)", f.read())
-                state["base_version"] = m.group(1) if m else ""
+            if m:
+                state.setdefault("apk_versions", {})[done["base"]] = m.group(1)
+                info["app_version"] = m.group(1)
         except OSError:
             pass
+        publish(ch, info, apk, branch, sha)
         c.update(done, commit=sha, fp=fp, error="", note="", log=os.path.basename(logfile), built_at=now())
         log(f"✓ 发布 {CHANNEL_NAME[ch]} {info['version']}（{info['build']}）")
         results.append(f"打包了{CHANNEL_NAME[ch]}")
@@ -416,12 +489,22 @@ def check_once():
     ensure_base()
     heads = remote_heads()
     base_sha = sha256_file(BASE_APK)
+    state["base_sha"] = base_sha
+    nb = state.get("next_base") or {}
+    next_sha = nb.get("sha", "") if os.path.isfile(NEXT_APK) else ""
     env = env_fp()
     for ch, branch in BRANCHES.items():
         if not branch:
             continue
         c = chan(ch)
         sha = heads.get(branch)
+        ch_base, ch_file = base_sha, BASE_APK
+        if ch == "test" and next_sha:
+            # 学校出了新版本：测试版用它打；没有单独的测试代码（没有 test 分支，或者跟 main 一样）就用正式版的代码
+            ch_base, ch_file = next_sha, NEXT_APK
+            if not sha or sha == heads.get(BRANCHES["stable"]):
+                branch = BRANCHES["stable"]
+                sha = heads.get(branch)
         if not sha:
             if ch == "test":
                 unpublish(ch, f"仓库里没有 {branch} 分支了")
@@ -429,18 +512,18 @@ def check_once():
             else:
                 c["error"] = f"仓库里没有 {branch} 分支"
             continue
-        if ch == "test" and sha == heads.get(BRANCHES["stable"]):
+        if ch == "test" and sha == heads.get(BRANCHES["stable"]) and not next_sha:
             # test 跟 main 是同一个提交（已经合并了）：不用单独的测试版
             unpublish(ch, "已经合并进正式版")
             c.update(head=sha, fp="", error="", note="跟正式版是同一个提交，不单独出测试版")
             continue
         # 分支、原版 APK、打包设置都没变：什么都不用做
-        if (c.get("head") == sha and c.get("base") == base_sha and c.get("env") == env
+        if (c.get("head") == sha and c.get("base") == ch_base and c.get("env") == env
                 and (published(ch) or c.get("error") or c.get("note"))):
             continue
         sha = checkout(branch)
-        fp = input_fp(base_sha, env)
-        done = {"head": sha, "base": base_sha, "env": env}  # 处理完（打完包、或者确定不用打）才记下来
+        fp = input_fp(ch_base, env)
+        done = {"head": sha, "base": ch_base, "env": env}  # 处理完（打完包、或者确定不用打）才记下来
         if ch == "test":
             st = chan("stable")
             if fp == st.get("fp") and not st.get("error") and published("stable"):
@@ -458,7 +541,7 @@ def check_once():
             log(f"{CHANNEL_NAME[ch]}：{c['note']}")
             results.append(f"{CHANNEL_NAME[ch]}的新提交只改了文档之类，没重新打包")
             continue
-        build(ch, branch, sha, fp, done)
+        build(ch, branch, sha, fp, done, ch_file)
 
 
 def check_round():
@@ -524,6 +607,23 @@ def semver_tuple(v):
         return (0, 0, 0)
 
 
+def next_view():
+    """学校出的新版本给页面看：{version, status}，status = building / ready（可以发正式版）/ failed / waiting。"""
+    nb = state.get("next_base") or {}
+    if not nb or not os.path.isfile(NEXT_APK):
+        return {}
+    c = state["channels"].get("test", {})
+    if state.get("phase") == "building" and state.get("building") == CHANNEL_NAME["test"]:
+        status = "building"
+    elif c.get("base") == nb.get("sha") and c.get("error"):
+        status = "failed"
+    elif c.get("base") == nb.get("sha") and published("test"):
+        status = "ready"
+    else:
+        status = "waiting"
+    return {"version": nb.get("version", ""), "status": status, "since": nb.get("since", 0)}
+
+
 def status_view():
     """给页面用的状态（不含签名、指纹这些）。"""
     chans = []
@@ -536,7 +636,7 @@ def status_view():
         chans.append({
             "id": ch, "name": CHANNEL_NAME[ch], "branch": BRANCHES[ch],
             "published": dict({k: info.get(k) for k in ("version", "semver", "prerelease", "build", "commit", "message",
-                                                         "size", "time", "apk")},
+                                                         "size", "time", "apk", "app_version")},
                               patch_sizes=sorted(p["size"] for p in (info.get("patches") or {}).values())) if info else None,
             "note": c.get("note", ""), "error": c.get("error", ""), "built_at": c.get("built_at", ""),
             "log": c.get("log", ""), "warn": "",
@@ -555,8 +655,9 @@ def status_view():
         "building": state.get("building", ""), "last_check_ts": state.get("last_check_ts", 0),
         "next_check": state.get("next_check", 0), "last_result": state.get("last_result", ""),
         "error": state.get("error", ""), "net": state.get("net") or {}, "last_ok_ts": state.get("last_ok_ts", 0),
-        "poll": POLL, "repo": safe_repo(), "base_version": state.get("base_version", ""),
+        "poll": POLL, "repo": safe_repo(), "base_version": base_version(),
         "school_version": state.get("school_version", ""), "disk_free": free, "channels": chans,
+        "next_base": next_view(),
     }
 
 
@@ -621,7 +722,12 @@ class Handler(BaseHTTPRequestHandler):
                 shutil.copyfileobj(f, self.wfile)
 
     def do_POST(self):
-        if self.rel() != "check":
+        rel = self.rel()
+        if rel == "promote":
+            why = promote()
+            body = json.dumps({"ok": not why, "error": why}, ensure_ascii=False).encode("utf-8")
+            return self.send(200 if not why else 409, body, "application/json; charset=utf-8")
+        if rel != "check":
             return self.send(404, b"not found")
         wake.set()
         if "application/json" in (self.headers.get("Accept") or ""):

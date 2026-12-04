@@ -2,6 +2,7 @@
 """测更新服务器 server/server.py：
 - 连 GitHub：连不上时重试、显示成「连不上 GitHub」（橙色）、过 1 分钟、2 分钟……再试；地址写错这种才算出错（红色）；连上以后清掉
 - 打包被打断（打包时服务器重启了）：下次还会再打；重启时清掉以前版本留下的「记了看过、其实没打完」；「马上检查」把每个版本重看一遍
+- 学校出了新版本：下载下来先打测试版（正式版不动），首页点「用新版发正式版」才换；打包失败不能换
 git 命令、打包都是假的，不联网。
 
 用法：python3 dev/core/test-server.py
@@ -111,7 +112,7 @@ builds = []
 interrupt = {"on": True}
 
 
-def fake_build(ch, branch, sha, fp, done):
+def fake_build(ch, branch, sha, fp, done, base_file=None):
     builds.append(sha)
     if interrupt["on"]:
         return  # 进程被杀掉了：什么都没来得及记
@@ -169,6 +170,104 @@ sv.load_state()
 ch = sv.state["channels"]
 check("重启：没打完的清掉（会重新打），有说明的、失败过的不动",
       ch["test"]["head"] == "" and ch["stable"]["head"] == "a" * 40 and ch["other"]["head"] == "e" * 40, ch)
+
+# 9. 学校出了新版本
+school = {"version": "V7.09.0202"}
+sv.fetch_json = lambda url: {"content": {"version": school["version"], "androidUrl": "http://school.example/app.apk"}}
+downloads = []
+
+
+def fake_download(url, dest):
+    downloads.append(dest)
+    with open(dest, "wb") as f:
+        f.write(b"PK new " + school["version"].encode())
+
+
+sv.download_apk = fake_download
+built = []  # (版本, 代码分支, 用的原版 APK)
+fail_next = {"on": False}
+
+
+def fake_build2(ch, branch, sha, fp, done, base_file=None):
+    base_file = base_file or sv.BASE_APK
+    built.append((ch, branch, os.path.basename(base_file)))
+    c = sv.chan(ch)
+    if ch == "test" and fail_next["on"]:
+        c.update(done, commit=sha, fp=fp, error="build.sh 失败：webPage.js 里标题事件处理出现 0 次", note="")
+        return
+    with open(base_file, "rb") as f:
+        data = f.read()  # 假的 APK：b"PK base" 是 7.09.0202，b"PK new V7.10.0101" 是 7.10.0101
+    sv.state.setdefault("apk_versions", {})[done["base"]] = data[len(b"PK new V"):].decode() if data.startswith(b"PK new V") else "7.09.0202"
+    d = sv.www_dir(ch)
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "latest.json"), "w") as f:
+        json.dump({"build": len(built), "apk": "zhgc-kebiao-1.apk"}, f)
+    c.update(done, commit=sha, fp=fp, error="", note="")
+
+
+sv.build = fake_build2
+sv.BRANCHES = {"stable": "main", "test": "test"}
+sv.state.update(channels={}, apk_versions={}, base_version="", next_base={}, school_checked=0)
+for f in (os.path.join(sv.WWW, "latest.json"), os.path.join(sv.WWW, "test", "latest.json")):
+    if os.path.exists(f):
+        os.remove(f)
+HEADS.clear(); FILES.clear()
+HEADS["main"] = "1" * 40
+FILES["main"] = "100644 aaaa 0\tpatch/features/schedule/page.js\n"
+ls_plan[:] = [("ok", f"{HEADS['main']}\trefs/heads/main\n")]
+
+
+def round_(heads_text=None):
+    sv.state["school_checked"] = 0  # 每轮都去问学校
+    ls_plan[:] = [("ok", heads_text or f"{HEADS['main']}\trefs/heads/main\n")]
+    sv.check_round()
+
+
+round_()
+check("学校没出新版本：正式版照常打，不下载新版", built == [("stable", "main", "base.apk")] and not downloads and not sv.state["next_base"], (built, downloads))
+check("打过一次包以后知道正式版用的学校 App 版本", sv.base_version() == "7.09.0202", sv.base_version())
+
+school["version"] = "V7.10.0101"
+built.clear()
+round_()
+check("学校出了新版本：下载成 base-next.apk", downloads == [sv.NEXT_APK] and os.path.isfile(sv.NEXT_APK) and sv.state["next_base"].get("version") == "V7.10.0101", (downloads, sv.state["next_base"]))
+check("用它打测试版（没有 test 分支就用 main 的代码），正式版不动", built == [("test", "main", "base-next.apk")], built)
+check("首页：新版本打好了，可以发正式版", sv.next_view().get("status") == "ready", sv.next_view())
+round_()
+check("下一轮：不重复下载、不重复打", len(downloads) == 1 and len(built) == 1, (downloads, built))
+
+check("还没打好：不能发正式版", (sv.state.__setitem__("phase", "building") or sv.promote()) == "正在打包，等打完再点")
+sv.state["phase"] = "checking"
+check("正在检查：不能发正式版", sv.promote() == "正在检查，等一下再点")
+sv.state["phase"] = ""
+why = sv.promote()
+check("点「用新版发正式版」：新版换成正式版用的", why == "" and open(sv.BASE_APK, "rb").read().startswith(b"PK new V7.10") and not os.path.exists(sv.NEXT_APK) and sv.state["next_base"] == {}, why)
+sv.wake.clear()
+built.clear()
+round_()
+check("换了以后：正式版用新版重新打，测试版撤下（没有单独的测试代码），不再下载",
+      built == [("stable", "main", "base.apk")] and not sv.published("test") and sv.base_version() == "7.10.0101" and len(downloads) == 1,
+      (built, sv.base_version(), downloads))
+
+school["version"] = "V7.08.0100"
+built.clear()
+round_()
+check("官网的版本反而更旧：不理", len(downloads) == 1 and not sv.state["next_base"] and not built, (downloads, sv.state["next_base"], built))
+
+school["version"] = "V7.11.0001"
+fail_next["on"] = True
+built.clear()
+round_()
+check("新版本打包失败：首页写打包失败，正式版不动", built == [("test", "main", "base-next.apk")] and sv.next_view().get("status") == "failed", (built, sv.next_view()))
+check("打包失败：不能发正式版", sv.promote() == "测试版还没用新版打好" and os.path.isfile(sv.NEXT_APK))
+
+fail_next["on"] = False
+sv.force_recheck()
+HEADS["test"] = "2" * 40
+FILES["test"] = "100644 bbbb 0\tpatch/features/schedule/page.js\n"
+built.clear()
+round_(f"{HEADS['main']}\trefs/heads/main\n{HEADS['test']}\trefs/heads/test\n")
+check("有 test 分支的改动：测试版用 test 的代码 + 新版的学校 App", ("test", "test", "base-next.apk") in built and ("stable", "main", "base.apk") not in built, built)
 
 print(f"\n{failed} 项失败" if failed else "\n全部通过")
 sys.exit(1 if failed else 0)
